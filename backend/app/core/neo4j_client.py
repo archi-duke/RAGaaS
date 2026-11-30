@@ -1,5 +1,6 @@
 
 from neo4j import GraphDatabase
+from app.core import infra
 from app.core.config import settings
 import logging
 
@@ -38,6 +39,9 @@ class Neo4jClient:
             return records
         except Exception as e:
             logger.error(f"Error executing Neo4j query: {e}")
+            hit = infra.classify(e)
+            if hit:
+                infra.note(hit["service"], hit["kind"])
             raise e
 
     def verify_connectivity(self):

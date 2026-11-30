@@ -3,6 +3,7 @@ import logging
 from typing import Any, Callable
 
 from pymilvus import connections, Collection, FieldSchema, CollectionSchema, DataType, utility
+from app.core import infra
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,14 @@ MILVUS_OP_TIMEOUT = 20
 
 
 class MilvusUnavailableError(RuntimeError):
-    """Milvus 호출이 시간 안에 끝나지 않았거나 서버에 연결할 수 없을 때."""
+    """Milvus 호출이 시간 안에 끝나지 않았거나 서버에 연결할 수 없을 때.
+
+    kind: connect | timeout | None(그 밖의 Milvus 오류 — 컬렉션 없음 등, 인프라 응답 없음으로 알리지 않는다).
+    """
+
+    def __init__(self, msg: str, kind: str = None):
+        super().__init__(msg)
+        self.kind = kind
 
 
 def connect_milvus():
@@ -53,12 +61,19 @@ async def run_milvus(fn: Callable[..., Any], *args, timeout: float = MILVUS_LOAD
     try:
         return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), timeout=timeout)
     except asyncio.TimeoutError as e:
-        raise MilvusUnavailableError(f"{what} 시간 초과({timeout:.0f}초) — Milvus 컬렉션이 로드되지 않았을 수 있습니다") from e
+        infra.note("milvus", "timeout")
+        raise MilvusUnavailableError(f"{what} 시간 초과({timeout:.0f}초) — Milvus 컬렉션이 로드되지 않았을 수 있습니다",
+                                     kind="timeout") from e
     except MilvusUnavailableError:
         raise
     except Exception as e:
         from pymilvus.exceptions import MilvusException
         if isinstance(e, MilvusException):
+            kind = infra.milvus_kind(e)
+            if kind:
+                infra.note("milvus", kind)
+                logger.warning("[Milvus] %s 실패: %s", what, str(e)[:300])
+                raise MilvusUnavailableError(f"{what} 실패 — {infra.message('milvus', kind)}", kind=kind) from e
             raise MilvusUnavailableError(f"{what} 실패: {str(e)[:300]}") from e
         raise
 

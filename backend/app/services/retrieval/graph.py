@@ -9,6 +9,8 @@ import json
 import logging
 import re
 import urllib.parse
+
+from app.core import infra
 from app.services.embedding import embedding_service as default_embedding_service
 from app.services.retrieval.sparql_utils import escape_sparql_regex
 import numpy as np
@@ -125,6 +127,8 @@ class GraphRetrievalStrategy(RetrievalStrategy):
             try:
                 from app.services.agent_query import lexicon as _lx
                 lexr = await _lx.expand_query_entities(kb_id, entities, query_analysis.get("translated_entities", []))
+                # 앵커 연결용: 질문 표기 그대로는 그래프에 없고 사전으로만 닿는 엔티티 ('광양자설' → '광양자 가설')
+                kwargs["lexicon_aliases"] = lexr.get("aliases") or {}
                 if lexr["added"]:
                     all_entities = list(dict.fromkeys(lexr["added"] + all_entities))
                     log(f"[Lexicon] 용어 사전으로 맞춤: {'; '.join(lexr['log'])}")
@@ -848,6 +852,9 @@ class GraphRetrievalStrategy(RetrievalStrategy):
         try:
             results = await asyncio.wait_for(asyncio.to_thread(_sync_fetch), timeout=20)
         except Exception as e:
+            kind = infra.milvus_kind(e)
+            if kind:
+                infra.note("milvus", kind)
             logger.warning(f"[Graph] _fetch_chunks Milvus 조회 실패/타임아웃 — 청크 없이 진행: {str(e)[:120]}")
             return []
 

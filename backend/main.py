@@ -5,13 +5,23 @@ from fastapi.responses import JSONResponse
 
 app = FastAPI(title="RAG Management System API")
 
+from neo4j.exceptions import ServiceUnavailable, SessionExpired
+from pymongo.errors import ConnectionFailure
+from app.core import infra
 from app.core.milvus import MilvusUnavailableError
 
 
+@app.exception_handler(ConnectionFailure)
+@app.exception_handler(ServiceUnavailable)
+@app.exception_handler(SessionExpired)
 @app.exception_handler(MilvusUnavailableError)
-async def milvus_unavailable_handler(request: Request, exc: MilvusUnavailableError):
-    # Milvus 가 멈추거나 컬렉션이 로드되지 않을 때 — 500 대신 503 으로 원인을 알려준다
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+async def infra_unavailable_handler(request: Request, exc: Exception):
+    # 인프라(Mongo·Milvus·Neo4j)가 응답하지 않으면 500 대신 503 으로 어느 인프라인지 알려준다
+    hit = infra.classify(exc)
+    if hit is None:     # 컬렉션 없음 등 응답 없음이 아닌 Milvus 오류
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+    print(f"[Infra] {request.method} {request.url.path}: {hit['message']}")
+    return JSONResponse(status_code=503, content={"detail": hit["message"], "infra": hit})
 
 
 @app.exception_handler(RequestValidationError)

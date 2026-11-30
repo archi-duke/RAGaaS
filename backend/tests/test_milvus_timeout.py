@@ -41,7 +41,7 @@ def test_milvus_exception_converted():
     def boom():
         raise MilvusException(code=1, message="should create connection first.")
 
-    with pytest.raises(MilvusUnavailableError, match="should create connection first"):
+    with pytest.raises(MilvusUnavailableError, match="인프라 응답 없음: Milvus"):
         asyncio.run(run_milvus(boom, what="테스트"))
 
 
