@@ -4,6 +4,7 @@ import { Send, Loader2, RotateCcw } from 'lucide-react';
 import { retrievalApi } from '../services/api';
 import { useModelSettings } from '../hooks/useModelSettings';
 import ModelSelector from './ModelSelector';
+import MarkdownText from './MarkdownText';
 
 interface Message {
     role: 'user' | 'assistant';
@@ -424,8 +425,8 @@ export default function ChatInterface({
                             }}
                         >
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', justifyContent: 'space-between' }}>
-                                <div style={{ flex: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                                    {msg.content}
+                                <div style={{ flex: 1, minWidth: 0, whiteSpace: msg.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak: 'break-word' }}>
+                                    {msg.role === 'assistant' ? <MarkdownText text={msg.content} /> : msg.content}
                                     {msg.streaming && <span style={{ opacity: 0.5 }}>{msg.content ? ' ▍' : '답변 작성 중…'}</span>}
                                     {msg.role === 'assistant' && msg.answer_check && (
                                         <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: msg.answer_check.unsupported?.length || msg.answer_check.error ? '#b45309' : '#15803d' }}>
