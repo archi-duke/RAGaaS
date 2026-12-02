@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, Loader2, RotateCcw } from 'lucide-react';
+import { Send, Loader2, RotateCcw, History, X } from 'lucide-react';
 import { retrievalApi } from '../services/api';
 import { useModelSettings } from '../hooks/useModelSettings';
+import { useInputHistory, MAX_INPUT_HISTORY } from '../hooks/useInputHistory';
 import ModelSelector from './ModelSelector';
 import MarkdownText from './MarkdownText';
 
@@ -99,6 +100,12 @@ export default function ChatInterface({
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    // 보낸 질문 기록 (KB별 최대 100개) — ↑/↓ 로 불러오기, 기록 버튼으로 목록 조회
+    const inputHistory = useInputHistory(kbId);
+    const [historyPos, setHistoryPos] = useState(-1);   // -1 = 기록을 보고 있지 않음
+    const [historyDraft, setHistoryDraft] = useState('');
+    const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+    const [historyFilter, setHistoryFilter] = useState('');
     const { settings, updateSetting } = useModelSettings();
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -149,6 +156,8 @@ export default function ChatInterface({
 
         setMessages(prev => [...prev, userMessage]);
         const queryToSend = input;
+        inputHistory.add(queryToSend);
+        setHistoryPos(-1);
         setInput('');
         setIsLoading(true);
 
@@ -167,6 +176,7 @@ export default function ChatInterface({
         };
 
         setMessages(prev => [...prev, userMessage]);
+        inputHistory.add(query);
         setIsLoading(true);
 
         // Clear previous search results
@@ -347,6 +357,38 @@ export default function ChatInterface({
             handleSend();
         }
     };
+
+    // ↑/↓: 커서가 첫 줄(↑)·마지막 줄(↓)에 있을 때만 기록을 넘긴다 — 여러 줄 편집은 방해하지 않음
+    const handleHistoryKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.nativeEvent.isComposing || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        const el = e.currentTarget;
+        const items = inputHistory.items;
+        if (e.key === 'ArrowUp') {
+            if (el.value.slice(0, el.selectionStart).includes('\n')) return;
+            if (historyPos + 1 >= items.length) return;
+            e.preventDefault();
+            if (historyPos === -1) setHistoryDraft(input);
+            setHistoryPos(historyPos + 1);
+            setInput(items[historyPos + 1]);
+        } else {
+            if (historyPos === -1 || el.value.slice(el.selectionEnd).includes('\n')) return;
+            e.preventDefault();
+            const next = historyPos - 1;
+            setHistoryPos(next);
+            setInput(next === -1 ? historyDraft : items[next]);
+        }
+    };
+
+    const pickHistory = (q: string) => {
+        setInput(q);
+        setHistoryPos(-1);
+        setIsHistoryOpen(false);
+        setHistoryFilter('');
+    };
+    const filteredHistory = historyFilter.trim()
+        ? inputHistory.items.filter(q => q.toLowerCase().includes(historyFilter.trim().toLowerCase()))
+        : inputHistory.items;
 
     return (
         <>
@@ -532,12 +574,66 @@ export default function ChatInterface({
             </div>
 
             <div style={{ padding: '1rem', borderTop: '1px solid var(--border)', background: 'white', borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px' }}>
+                {isHistoryOpen && (
+                    <div style={{ marginBottom: '0.5rem', border: '1px solid var(--border)', borderRadius: '8px', background: 'white', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.6rem', borderBottom: '1px solid var(--border)' }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                질문 기록 {inputHistory.items.length}/{MAX_INPUT_HISTORY}
+                            </span>
+                            <input
+                                className="input"
+                                value={historyFilter}
+                                onChange={(e) => setHistoryFilter(e.target.value)}
+                                placeholder="검색"
+                                autoFocus
+                                onKeyDown={(e) => { if (e.key === 'Escape') setIsHistoryOpen(false); }}
+                                style={{ flex: 1, padding: '0.3rem 0.5rem', fontSize: '0.8rem', minWidth: 0 }}
+                            />
+                            {inputHistory.items.length > 0 && (
+                                <button className="btn" style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+                                    onClick={() => { if (window.confirm('이 KB의 질문 기록을 모두 지울까요?')) inputHistory.clear(); }}>
+                                    전체 삭제
+                                </button>
+                            )}
+                            <button className="btn" title="닫기" style={{ padding: '0.2rem 0.35rem' }} onClick={() => setIsHistoryOpen(false)}>
+                                <X size={14} />
+                            </button>
+                        </div>
+                        <div style={{ maxHeight: '220px', overflowY: 'auto' }}>
+                            {filteredHistory.length === 0 ? (
+                                <div style={{ padding: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                    {inputHistory.items.length === 0 ? '아직 보낸 질문이 없습니다.' : '검색 결과가 없습니다.'}
+                                </div>
+                            ) : filteredHistory.map(q => (
+                                <div key={q} className="chat-history-item"
+                                    style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.4rem 0.6rem', cursor: 'pointer', fontSize: '0.85rem' }}
+                                    title={q}
+                                    onClick={() => pickHistory(q)}>
+                                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q}</span>
+                                    <button className="btn" title="이 기록 삭제" style={{ padding: '0.1rem 0.25rem', flexShrink: 0 }}
+                                        onClick={(e) => { e.stopPropagation(); inputHistory.remove(q); }}>
+                                        <X size={12} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button
+                        className="btn"
+                        onClick={() => setIsHistoryOpen(o => !o)}
+                        title={`질문 기록 (최대 ${MAX_INPUT_HISTORY}개) — 입력창에서 ↑/↓ 로도 불러올 수 있습니다`}
+                        style={{ alignSelf: 'flex-end', height: '45px', padding: '0 0.75rem', flexShrink: 0 }}
+                    >
+                        <History size={18} />
+                    </button>
                     <textarea
                         className="input"
                         value={input}
-                        onChange={(e) => setInput(e.target.value)}
+                        onChange={(e) => { setInput(e.target.value); setHistoryPos(-1); }}
                         onKeyPress={handleKeyPress}
+                        onKeyDown={handleHistoryKey}
                         placeholder="Ask a question..."
                         rows={1}
                         style={{
