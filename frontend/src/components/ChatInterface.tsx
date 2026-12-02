@@ -18,6 +18,8 @@ interface Message {
     // 실패한 검색 스테이지 — routed_to 가 있으면 실패 연결로 넘어갔고, 없으면 거기서 멈췄다
     stage_failures?: { stage: string; index?: number; kind: 'error' | 'empty'; message?: string; routed_to?: string | null }[];
     // 답변 근거 검사 (Answer Check 카드) — 근거 문맥에 없는 문장
+    // 처리 중 응답하지 않은 인프라 — 답변이 있어도 근거가 빠졌을 수 있다
+    infra_errors?: { service: string; kind: string; message: string }[];
     answer_check?: { checked?: number; unsupported?: { sentence: string; reason?: string }[]; action?: string; error?: string } | null;
 }
 
@@ -283,7 +285,8 @@ export default function ChatInterface({
                 });
                 response = { data: final };
             } catch (streamErr) {
-                if (streamStarted) throw streamErr;
+                // 인프라 응답 없음이면 다시 시도해도 같으니 바로 알린다
+                if (streamStarted || (streamErr as any)?.infra) throw streamErr;
                 console.warn('[ChatInterface] 스트리밍 실패 → 일반 요청', streamErr);
                 response = await retrievalApi.chat(kbId, chatBody);
             }
@@ -307,6 +310,7 @@ export default function ChatInterface({
                 used_fallback: response.data.used_fallback,
                 stage_failures: response.data.stage_failures,
                 answer_check: response.data.answer_check,
+                infra_errors: response.data.infra_errors,
                 pipeline_config: response.data.pipeline_config
             };
 
@@ -319,12 +323,16 @@ export default function ChatInterface({
                     response.data.pipeline_config
                 );
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error('Chat error:', error);
+            const infraMessage: string | undefined = error?.infra?.message ?? error?.response?.data?.infra?.message;
             setMessages(prev => (prev.length && prev[prev.length - 1].streaming ? prev.slice(0, -1) : prev));
             const errorMessage: Message = {
                 role: 'assistant',
-                content: 'Sorry, I encountered an error while processing your request.'
+                has_error: !!infraMessage,
+                content: infraMessage
+                    ? `${infraMessage}\n인프라를 확인한 뒤 다시 시도해 주세요.`
+                    : 'Sorry, I encountered an error while processing your request.'
             };
             setMessages(prev => [...prev, errorMessage]);
         } finally {
@@ -431,6 +439,11 @@ export default function ChatInterface({
                                                         ))}
                                                     </>
                                                     : `답변 검사: ${msg.answer_check.checked ?? 0}문장 모두 근거 있음`}
+                                        </div>
+                                    )}
+                                    {msg.role === 'assistant' && !!msg.infra_errors?.length && (
+                                        <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: '#b91c1c' }}>
+                                            {msg.infra_errors.map((f, i) => <div key={i}>⚠ {f.message} 답변의 근거가 빠졌을 수 있습니다.</div>)}
                                         </div>
                                     )}
                                     {msg.role === 'assistant' && !!msg.stage_failures?.length && (

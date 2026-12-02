@@ -14,7 +14,7 @@ client: AsyncIOMotorClient = None
 
 async def init_db():
     global client
-    client = AsyncIOMotorClient(settings.MONGO_URI)
+    client = AsyncIOMotorClient(settings.MONGO_URI, serverSelectionTimeoutMS=10000)  # 응답 없음을 30초 대신 10초에 알린다
     
     # Beanie 초기화
     await init_beanie(

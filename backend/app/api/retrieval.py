@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from app.core import infra
 from app.schemas import RetrievalRequest, RetrievalResult
 from app.services.retrieval import retrieval_factory, reranking_service
 from typing import Any, List, Optional, Dict
@@ -177,6 +178,8 @@ class ChatResponse(BaseModel):
     stage_failures: List[Dict[str, Any]] = []
     # 답변 근거 검사 (answer_check 카드, 2026-11-25): {checked, unsupported: [{sentence, reason}], action, model} 또는 {error}
     answer_check: Optional[Dict[str, Any]] = None
+    # 처리 중 응답하지 않은 인프라 (2026-11-30): [{service, kind: connect|timeout, message}]
+    infra_errors: List[Dict[str, str]] = []
 
 
 from pathlib import Path
@@ -369,6 +372,7 @@ async def chat_with_kb(
     # db: AsyncSession = Depends(get_db)
 ):
     start_time = time.time()
+    infra.begin()   # 이 요청에서 응답하지 않은 인프라 기록 (스레드·태스크가 같은 기록을 쓴다)
     
     # 파라미터 로깅 (프론트엔드 → 백엔드 전달 확인)
     print("=" * 80)
@@ -563,7 +567,10 @@ async def chat_with_kb(
             return f"Graph → {name}"
         return name
 
-    stage_error = any(f.get("kind") == "error" for f in stage_failures)
+    infra_errors = infra.errors()
+    for ie in infra_errors:
+        execution_logs.append(f"[Infra] {ie['message']}")
+    stage_error = any(f.get("kind") == "error" for f in stage_failures) or bool(infra_errors)
 
     # Parent-Child(small-to-big): child 로 찾은 결과를 parent 로 치환 (해당 청크만).
     # 파이프라인/레거시 경로 모두 여기를 지나므로 한 곳에서 처리한다.
@@ -578,12 +585,15 @@ async def chat_with_kb(
         return ChatResponse(answer="", chunks=results or [], execution_time=elapsed, strategy="근거만",
                             execution_log=execution_logs, pipeline_config=pipeline_config,
                             applied_policy=applied_policy, has_error=stage_error,
-                            stage_failures=stage_failures)
+                            stage_failures=stage_failures, infra_errors=infra_errors)
 
     # 4. Generate LLM response based on retrieved chunks
     if not results:
         # 결과가 없을 때도 실패를 숨기지 않는다 — 어떤 스테이지가 왜 실패했는지 답변·응답에 싣는다
-        if stage_failures:
+        if infra_errors:
+            answer = "\n".join(ie["message"] for ie in infra_errors) + \
+                "\n검색을 끝내지 못했습니다. '정보 없음' 이 아니라 인프라 문제이니, 인프라를 확인한 뒤 다시 시도해 주세요."
+        elif stage_failures:
             lines = [f"- {f['stage']} (Stage {f.get('index')}): "
                      + ("오류 — " if f.get("kind") == "error" else "결과 없음 — ") + str(f.get("message") or "")
                      + (f" → {f['routed_to']} 로 넘김" if f.get("routed_to") else " → 파이프라인 중단")
@@ -604,7 +614,7 @@ async def chat_with_kb(
             strategy=display_strategy,
             execution_log=execution_logs,
             pipeline_config=pipeline_config, applied_policy=applied_policy,
-            has_error=stage_error, stage_failures=stage_failures,
+            has_error=stage_error, stage_failures=stage_failures, infra_errors=infra_errors,
         )
     
     # Build context from top chunks
@@ -754,6 +764,7 @@ async def chat_with_kb(
         applied_policy=applied_policy,
         stage_failures=stage_failures,
         answer_check=answer_check,
+        infra_errors=infra.errors(),
     )
 
 
@@ -839,7 +850,9 @@ async def chat_with_kb_stream(kb_id: str, request: ChatRequest):
             except HTTPException as e:
                 yield sse("error", {"detail": e.detail, "status": e.status_code})
             except Exception as e:
-                yield sse("error", {"detail": str(e)[:500]})
+                hit = infra.classify(e)
+                yield sse("error", {"detail": hit["message"], "status": 503, "infra": hit} if hit
+                          else {"detail": str(e)[:500]})
             break
 
     return StreamingResponse(gen(), media_type="text/event-stream",

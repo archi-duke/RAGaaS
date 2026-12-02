@@ -5,6 +5,7 @@ import urllib.parse
 import logging
 from typing import List, Dict, Any, Tuple, Optional
 from .base import GraphBackend
+from app.core import infra
 from app.core.fuseki import fuseki_client
 from app.services.retrieval.sparql_utils import escape_sparql_literal
 from app.services.retrieval.query_gen_loop import QueryGenerationLoop
@@ -244,7 +245,8 @@ class FusekiBackend(GraphBackend):
                 out.append(uri_of[n])
         except Exception as e:
             print(f"[Fuseki] equivalent lookup failed for {uri}: {e}")
-        self._EQUIV_CACHE[key] = (time.time(), out)
+        if not infra.noted("fuseki"):
+            self._EQUIV_CACHE[key] = (time.time(), out)
         return out
 
     def _rank_uri_bindings(self, entity_text: str, bindings: List[Dict], value_key: Optional[str]
@@ -771,6 +773,13 @@ class FusekiBackend(GraphBackend):
                 log_trace(f"[Fuseki] Skip '{entity}' as anchor (relation word)")
                 continue
             uri = self._resolve_entity_to_uri(kb_id, entity)
+            # 질문 표기로 못 찾은 핵심 엔티티는 용어 사전 표기로 한 번 더 ('광양자설' → '광양자 가설').
+            # 없으면 다른 엔티티(아인슈타인)만 앵커가 되어 정작 물은 대상의 근거를 놓친다 (2026-11-30).
+            if is_primary and (not uri or "/inst/" not in uri):
+                alias = (kwargs.get("lexicon_aliases") or {}).get(entity)
+                uri = self._resolve_entity_to_uri(kb_id, alias) if alias else None
+                if uri:
+                    log_trace(f"[Fuseki] '{entity}' 없음 → 용어 사전 표기 '{alias}' 로 연결")
             if not uri or "/inst/" not in uri:
                 continue
             if any(uri == u for _, u in resolved):
@@ -1416,6 +1425,10 @@ class FusekiBackend(GraphBackend):
             cq.apply_path_overlay(paths, overlay)
             catalogs[k["name"]] = paths
         cq.attach_ref_kinds(kinds, catalogs)
+        if infra.noted("fuseki"):
+            # 응답 없음 중에 만든 (빈) 카탈로그를 캐시하면 복구 뒤 '그래프가 바뀌었다' 로 보여
+            # 사전 자동 갱신·방향 자동 검증이 돈다 (lexicon.ensure_fresh)
+            return kinds, catalogs
         self._CLASS_CATALOG_CACHE[kb_id] = (fingerprint, _time.time(), kinds, catalogs)
         log_trace(f"[Fuseki] Class catalog built: {[(k['name'], len(k['members']), len(k['equiv_groups'])) for k in kinds]}")
         return kinds, catalogs

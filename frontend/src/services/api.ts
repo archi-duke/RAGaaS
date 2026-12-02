@@ -17,6 +17,9 @@ function withPlatformAuth(instance: AxiosInstance): AxiosInstance {
     });
     instance.interceptors.response.use(undefined, (err) => {
         if (err.response?.status === 401) requireLogin();
+        // 인프라 응답 없음(503 + infra) → 화면 상단 알림 (목록·상세 등 모든 요청 공통)
+        const infraMsg = err.response?.data?.infra?.message;
+        if (infraMsg) window.dispatchEvent(new CustomEvent('ragaas:infra', { detail: infraMsg }));
         return Promise.reject(err);
     });
     return instance;
@@ -348,7 +351,7 @@ export const retrievalApi = {
                 if (ev === 'retrieval') handlers.onRetrieval?.(payload);
                 else if (ev === 'token') handlers.onToken?.(payload.t);
                 else if (ev === 'done') final = payload;
-                else if (ev === 'error') throw new Error(payload.detail || 'stream error');
+                else if (ev === 'error') throw Object.assign(new Error(payload.detail || 'stream error'), { infra: payload.infra });
             }
         }
         if (!final) throw new Error('stream ended without result');

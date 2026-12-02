@@ -638,12 +638,15 @@ async def expand_query_entities(kb_id: str, entities: Sequence[str], translated:
     """내부 검색(/chat)용: 질문 분석이 뽑은 엔티티를 사전으로 그래프 표기에 맞춘다.
 
     ① 원문 엔티티 → 사전 일치 ② 질문 분석의 영어 번역(translated_entities) → 사전 일치 → 없으면 영어 표기 임베딩.
-    반환: {"added": [그래프 라벨], "log": [사람이 읽을 근거]}. 사전이 없는 KB 면 빈 결과.
+    반환: {"added": [그래프 라벨], "log": [사람이 읽을 근거],
+           "aliases": {원문 엔티티: 라벨}} — aliases 는 별칭·라벨 일치(일반어 제거 제외)가 한 라벨만 가리킬 때.
+    사전이 없는 KB 면 빈 결과.
     """
     await ensure_fresh(kb_id)
     idx = await get_index(kb_id)
     if not idx["entries"]:
-        return {"added": [], "log": []}
+        return {"added": [], "log": [], "aliases": {}}
+    aliases: Dict[str, str] = {}
     added: List[str] = []
     log: List[str] = []
 
@@ -656,7 +659,11 @@ async def expand_query_entities(kb_id: str, entities: Sequence[str], translated:
         return bool(top)
 
     for e in entities or []:
-        take(e, match_term(idx, e), "사전")
+        ms = match_term(idx, e)
+        take(e, ms, "사전")
+        strong = {m["label"] for m in ms if m["score"] >= SCORE_ALIAS}
+        if len(strong) == 1:
+            aliases[e] = strong.pop()
     for t in translated or []:
         if take(t, match_term(idx, t), "사전·영어"):
             continue
@@ -665,7 +672,7 @@ async def expand_query_entities(kb_id: str, entities: Sequence[str], translated:
             if m["label"] not in added:
                 added.append(m["label"])
                 log.append(f"{t} → {m['label']} (영어 유사도 {m.get('similarity')})")
-    return {"added": added, "log": log}
+    return {"added": added, "log": log, "aliases": aliases}
 
 
 # ---------------------------------------------------------------------------

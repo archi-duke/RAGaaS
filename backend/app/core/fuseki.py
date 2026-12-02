@@ -1,6 +1,7 @@
 import requests
 from requests.auth import HTTPBasicAuth
 from SPARQLWrapper import SPARQLWrapper, JSON, POST
+from app.core import infra
 from app.core.config import settings
 import logging
 
@@ -113,7 +114,10 @@ class FusekiClient:
         """Execute a SPARQL SELECT query."""
         dataset_url = self._get_dataset_url(kb_id)
         query_url = f"{dataset_url}/query"
-        
+
+        if infra.is_down("fuseki"):
+            return {}   # 이 요청에서 이미 응답 없음 — 조회마다 시간 한도까지 기다리지 않는다
+
         try:
             sparql = SPARQLWrapper(query_url)
             sparql.setCredentials("admin", "admin")
@@ -126,6 +130,9 @@ class FusekiClient:
             return results
         except Exception as e:
             logger.error(f"Error executing SPARQL query on {kb_id}: {e}")
+            kind = infra.network_kind(e)
+            if kind:
+                infra.note("fuseki", kind)   # 빈 결과로 바뀌어도 응답 없음은 사용자에게 알린다
             return {}
 
     def query_sparql_strict(self, kb_id: str, query: str, timeout: int = 20) -> dict:
@@ -140,7 +147,13 @@ class FusekiClient:
         sparql.setQuery(query)
         sparql.setReturnFormat(JSON)
         sparql.setTimeout(timeout)
-        return sparql.query().convert()
+        try:
+            return sparql.query().convert()
+        except Exception as e:
+            kind = infra.network_kind(e)
+            if kind:
+                infra.note("fuseki", kind)
+            raise
 
     def upload_file(self, kb_id: str, file_path: str, graph_uri: str, content_type: str = "text/turtle") -> bool:
         """Upload an RDF file to a specific named graph (replaces existing data)."""
