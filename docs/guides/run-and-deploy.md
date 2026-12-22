@@ -76,6 +76,16 @@ docker exec ragaas-frontend sh -c 'chown -R root:root /usr/share/nginx/html && f
 ```
 - tar 로 풀면 웹 루트 권한이 700 이 되어 **403**. 위 chown/chmod 필수.
 
+### 다른 접두 아래에서 여는 빌드
+셸이 `/<접두>/` 아래에서 열리면 프론트 이미지를 따로 만든다. 기본값은 `/ragaas/` 라 평소 빌드는 그대로다.
+```bash
+docker build -f deploy/images/frontend/Dockerfile \
+  --build-arg VITE_BASE=/<접두>/ragaas/ -t ragaas/frontend:<별도 태그> .
+```
+- `VITE_BASE` 는 `/` 로 시작하고 끝나야 한다 (아니면 빌드 실패). API·ingest·라우터·아이콘 경로가 모두 이 값을 따라간다.
+- 앞단 프록시가 `/<접두>` 를 떼고 게이트웨이로 넘기는 구성을 전제한다 (게이트웨이·nginx 설정은 그대로).
+- 태그를 나눈다 — `ragaas/frontend:latest` 를 덮으면 기존 주소의 화면이 깨진다.
+
 ### 테스트 (이미지에 pytest 없음)
 ```bash
 docker exec ragaas-backend sh -c 'cd /app && python -m pip install -q pytest pytest-asyncio && python -m pytest -q tests'

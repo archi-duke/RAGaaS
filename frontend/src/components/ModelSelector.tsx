@@ -79,10 +79,10 @@ const BUILTIN_ICON_SLUGS: Record<string, string> = {
     google: 'googlegemini',
 };
 
-/** 사용자 지정 아이콘: public/icons 경로 또는 data URL (CDN보다 우선) */
+/** 사용자 지정 아이콘: public/icons 경로 또는 data URL (CDN보다 우선). 셸 안에서도 찾도록 빌드 base 를 붙인다 */
 const BUILTIN_ICON_DATA_URLS: Record<string, string> = {
-    openai: '/icons/openai-chatgpt.png',
-    google: '/icons/gemini.png',
+    openai: `${import.meta.env.BASE_URL}icons/openai-chatgpt.png`,
+    google: `${import.meta.env.BASE_URL}icons/gemini.png`,
 };
 
 const SIMPLE_ICONS_CDN = 'https://cdn.simpleicons.org';
