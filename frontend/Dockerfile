@@ -30,7 +30,9 @@ RUN npm install
 COPY . .
 
 # Build the application
-RUN npm run build
+# 빌드 base — 비우면 /ragaas/. 셸이 다른 접두 아래에서 열릴 때만 바꾼다
+ARG VITE_BASE=/ragaas/
+RUN VITE_BASE="$VITE_BASE" npm run build
 
 # Production stage
 FROM ubuntu:22.04

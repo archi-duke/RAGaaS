@@ -5,8 +5,14 @@ import { federation } from '@module-federation/vite'
 // base: 셸(NETRIX Platform) 임베드 시 게이트웨이 /ragaas/ 프리픽스로 서빙된다
 // (자산·API 경로가 이 값 기준 — App/api.ts 가 import.meta.env.BASE_URL 로 파생).
 // dev 서버는 '/' 유지 (vite proxy 로 백엔드 연결).
+// 셸이 다른 접두 아래에서 열리면 빌드할 때 VITE_BASE 로 바꾼다 (예: /<접두>/ragaas/).
+const buildBase = process.env.VITE_BASE || '/ragaas/'
+if (!/^\/([^/\s]+\/)*$/.test(buildBase)) {
+  throw new Error(`VITE_BASE 는 '/' 로 시작하고 끝나야 합니다: ${buildBase}`)
+}
+
 export default defineConfig(({ command }) => ({
-  base: command === 'build' ? '/ragaas/' : '/',
+  base: command === 'build' ? buildBase : '/',
   plugins: [
     react(),
     // Module Federation remote — 셸(Platform-App)이 ragaasApp/App 을 마운트한다.

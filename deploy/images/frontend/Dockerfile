@@ -9,9 +9,11 @@ COPY frontend/package*.json ./
 # Kendo 5.x peer 는 react ^18 까지지만 셸(React 19 singleton)과 정렬 필요 → legacy-peer-deps
 RUN npm install --legacy-peer-deps
 
-# 소스 + 빌드 (vite base='/ragaas/', federation remoteEntry.js 산출)
+# 소스 + 빌드 (federation remoteEntry.js 산출)
 COPY frontend/ .
-RUN npm run build
+# 빌드 base — 비우면 /ragaas/. 셸이 다른 접두 아래에서 열릴 때만 바꾼다
+ARG VITE_BASE=/ragaas/
+RUN VITE_BASE="$VITE_BASE" npm run build
 
 # ── 서빙 ────────────────────────────────────────────────────────────────────
 FROM nginx:alpine
