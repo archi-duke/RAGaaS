@@ -218,3 +218,6 @@ button {
 .md-answer th { background: rgba(0,0,0,0.04); font-weight: 600; }
 .md-answer a { color: var(--primary); text-decoration: underline; }
 .md-answer hr { border: none; border-top: 1px solid var(--border); margin: 0.8em 0; }
+
+/* 채팅 질문 기록 목록 (ChatInterface.tsx) */
+.chat-history-item:hover { background: rgba(0,0,0,0.04); }
