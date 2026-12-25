@@ -196,3 +196,17 @@ def test_login_token_is_not_logged(caplog):
         log.info('HTTP Request: %s %s "%s"', "GET", "http://sso/Account/introspect?token=secret", "200")
         log.info('HTTP Request: %s %s "%s"', "GET", "http://x/other", "200")
     assert [r.getMessage() for r in caplog.records] == ['HTTP Request: GET http://x/other "200"']
+
+
+@pytest.mark.parametrize("method,path", [("GET", "/grants"), ("POST", "/grants"), ("DELETE", "/grants/x"), ("PUT", "/settings"),
+                                         ("POST", "/requests/x/decision"), ("GET", "/denials"), ("GET", "/events")])
+def test_grants_are_guarded_in_report_mode_once_identity_is_on(env, method, path):
+    """기록만 하는 모드에서 만든 등록이 막는 모드에서 효력을 가지므로, 등록 관리는 미리 막는다."""
+    url = "/api/v2/knowledge-bases/kb/access" + path
+    call = lambda **hd: client.request(method, url, headers={k.replace("_", "-"): v for k, v in hd.items()})
+    assert call(X_User_Id="kim").status_code != 403                 # 신원 확인을 켜기 전
+    env.setenv("USE_SSO", "true")
+    assert code(call(Authorization="Bearer ok-kim")) == "kb_forbidden"
+    assert code(call(X_Service_Token="a-token", X_User_Id="root", X_Agent_Id="t/a", X_Run_Mode="interactive")) == "kb_forbidden"
+    assert call(Authorization="Bearer ok-root").status_code != 403
+    assert client.get("/api/v2/search/knowledge-bases/kb/access", headers={"Authorization": "Bearer ok-lee"}).json()["enforced"] is False

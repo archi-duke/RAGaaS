@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core import caller as cl
+from app.core.platform_auth import identity_required
 from app.services import kb_access as ka
 
 router = APIRouter()
@@ -38,9 +39,12 @@ async def kb_guard(request: Request) -> None:
     kb_id = request.path_params.get("kb_id") or request.query_params.get("kb_id")
     if not kb_id:
         return
-    action = action_for(request.method, request.scope["route"].path.rstrip("/"))
+    path = request.scope["route"].path.rstrip("/")
+    action = action_for(request.method, path)
     if action:
-        await ka.require_kb(kb_id, action)
+        # 등록·승인은 신원 확인을 켜면 기록만 하는 모드에서도 막는다 — 이때 만든 등록이 막는 모드에서 그대로 쓰인다
+        strict = action == "manage" and "/{kb_id}/access" in path and identity_required()
+        await ka.require_kb(kb_id, action, strict)
 
 
 # ── API ──────────────────────────────────────────────────────────────────────

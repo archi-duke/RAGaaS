@@ -173,9 +173,10 @@ def forbidden(kb_id: str, reasons: List[str]) -> HTTPException:
 _tasks: set = set()
 
 
-async def require_kb(kb_id: str, action: str = "read") -> None:
-    """REST·MCP·화면용 API 가 모두 지나는 확인. report 모드에서는 요청을 늦추거나 막지 않는다."""
-    m = mode()
+async def require_kb(kb_id: str, action: str = "read", strict: bool = False) -> None:
+    """REST·MCP·화면용 API 가 모두 지나는 확인. report 모드에서는 요청을 늦추거나 막지 않는다.
+    strict: 모드와 관계없이 막는다."""
+    m = "enforce" if strict else mode()
     if m == "off":
         return
     c = cl.current()
