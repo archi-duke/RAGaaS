@@ -20,7 +20,7 @@ const REASON: Record<string, string> = {
     agent_not_registered: 'Agent 등록 없음', app_not_registered: '앱 등록 없음',
     audience_missing: '받는 사람을 알 수 없음', audience_not_registered: '받는 사람 중 등록되지 않은 사람 있음',
     unattended_not_allowed: '무인 실행이 꺼져 있음', service_read_only: 'Agent·앱은 읽기만 가능',
-    identity_not_verified: '신원이 확인되지 않음',
+    identity_not_verified: '신원이 확인되지 않음', authority_unavailable: '셸 플랫폼에서 권한을 확인하지 못함',
 };
 const EVENT: Record<string, string> = {
     'grant.add': '등록', 'grant.revoke': '해제', request: '신청', 'request.approve': '승인', 'request.reject': '거절', settings: '설정 변경',
@@ -31,7 +31,7 @@ const btn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center',
 const input: React.CSSProperties = { fontSize: '0.8rem', padding: '0.3rem 0.4rem', border: '1px solid #cbd5e1', borderRadius: '4px' };
 const note: React.CSSProperties = { fontSize: '0.78rem', color: '#64748b', margin: 0 };
 const when = (s: string) => new Date(s).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
-const subject = (g: Grant) => (g.subject_type === 'group' && g.subject_id === 'everyone' ? '모든 사용자' : g.subject_id);
+const subject = (g: Grant) => (g.subject_type === 'group' && g.subject_id === 'everyone' ? '모든 사용자' : g.subject_type === 'authority' ? g.subject_id.replace('>=', ' ≥ ') : g.subject_id);
 
 export default function AccessPanel({ kbId }: { kbId: string }) {
     const [data, setData] = useState<any>(null);
@@ -41,6 +41,7 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
     const [busy, setBusy] = useState(false);
     const [type, setType] = useState('user');
     const [sid, setSid] = useState('');
+    const [cond, setCond] = useState({ app: 'agent_plt', code: '', level: '1' });
     const [role, setRole] = useState('reader');
     const [expires, setExpires] = useState('');
     const [confirming, setConfirming] = useState<string | null>(null);
@@ -61,16 +62,19 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
     };
 
     const personal = type === 'user';
+    const subjectId = type === 'group' ? 'everyone'
+        : type === 'authority' ? (cond.app.trim() && cond.code.trim() && cond.level ? `${cond.app.trim()}:${cond.code.trim()}>=${cond.level}` : '')
+        : sid.trim();
     const add = async () => {
         const ok = await run(() => accessApi.grant(kbId, {
-            subject_type: type, subject_id: type === 'group' ? 'everyone' : sid.trim(), role: personal ? role : 'reader',
+            subject_type: type, subject_id: subjectId, role: personal ? role : 'reader',
             expires_at: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
         }), '등록했습니다.');
-        if (ok) { setSid(''); setExpires(''); }
+        if (ok) { setSid(''); setCond((c) => ({ ...c, code: '' })); setExpires(''); }
     };
 
     if (!data) return <div className="card" style={{ padding: '1rem' }}>{msg ? msg.text : '불러오는 중…'}</div>;
-    const { settings, grants, requests, mode } = data as { settings: any; grants: Grant[]; requests: Grant[]; mode: string };
+    const { settings, grants, requests, mode, authority_ready: authorityReady } = data as { settings: any; grants: Grant[]; requests: Grant[]; mode: string; authority_ready: boolean };
     const toggle = (key: 'discoverable' | 'allow_unattended', label: string, help: string) => (
         <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', fontSize: '0.85rem' }}>
             <input type="checkbox" checked={settings[key]} disabled={busy} style={{ marginTop: '0.2rem' }}
@@ -112,15 +116,21 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                     <select aria-label="종류" style={input} value={type} onChange={(e) => setType(e.target.value)}>
                         <option value="user">사용자</option><option value="group">모든 사용자</option>
+                        <option value="authority" disabled={!authorityReady}>권한 조건{authorityReady ? '' : ' (연결 안 됨)'}</option>
                         <option value="agent">Agent</option><option value="app">앱</option>
                     </select>
-                    {type !== 'group' && <input aria-label="ID" style={{ ...input, flex: '1 1 12rem' }} value={sid} onChange={(e) => setSid(e.target.value)}
+                    {type === 'authority' && <>
+                        <input aria-label="앱" style={{ ...input, width: '7rem' }} value={cond.app} onChange={(e) => setCond({ ...cond, app: e.target.value })} placeholder="앱" />
+                        <input aria-label="권한 코드" style={{ ...input, width: '9rem' }} value={cond.code} onChange={(e) => setCond({ ...cond, code: e.target.value })} placeholder="권한 코드 (AGENT)" />
+                        <label style={{ fontSize: '0.78rem', color: '#64748b' }}>레벨 <input type="number" min={1} max={9999} style={{ ...input, width: '4.5rem' }} value={cond.level} onChange={(e) => setCond({ ...cond, level: e.target.value })} /> 이상</label>
+                    </>}
+                    {type !== 'group' && type !== 'authority' && <input aria-label="ID" style={{ ...input, flex: '1 1 12rem' }} value={sid} onChange={(e) => setSid(e.target.value)}
                         placeholder={type === 'agent' ? 'tenant/agent_id' : type === 'app' ? '앱 ID' : '사용자 ID'} />}
                     {personal && <select aria-label="역할" style={input} value={role} onChange={(e) => setRole(e.target.value)}>
                         {Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>}
                     <label style={{ fontSize: '0.78rem', color: '#64748b' }}>만료일(선택) <input type="date" style={input} value={expires} onChange={(e) => setExpires(e.target.value)} /></label>
-                    <button className="btn btn-primary" style={btn} disabled={busy || (type !== 'group' && !sid.trim())} onClick={add}><Plus size={13} /> 등록</button>
+                    <button className="btn btn-primary" style={btn} disabled={busy || !subjectId} onClick={add}><Plus size={13} /> 등록</button>
                 </div>
                 {grants.length === 0 ? <p style={note}>아직 등록이 없습니다.</p> : (
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>

@@ -12,8 +12,8 @@ class KbGrant(Document):
     """주체 하나의 등록 또는 신청. (kb, 종류, ID) 마다 하나."""
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     kb_id: str
-    subject_type: str               # user | group | agent | app
-    subject_id: str                 # group 의 "everyone" = 신원이 확인된 모든 사용자
+    subject_type: str               # user | group | authority | agent | app
+    subject_id: str                 # group 의 "everyone" = 신원이 확인된 모든 사용자, authority 는 "앱:코드>=레벨"
     role: str = "reader"            # reader | editor | owner (agent·app 은 reader 만)
     status: str = "requested"       # requested | active | rejected | revoked
     reason: str = ""

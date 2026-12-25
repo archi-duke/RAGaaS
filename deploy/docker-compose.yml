@@ -62,6 +62,9 @@ services:
       - SERVICE_TOKENS=${SERVICE_TOKENS:-}
       - AGENT_GATEWAYS=${AGENT_GATEWAYS:-agentd}
       - SERVICE_RATE_PER_MIN=${SERVICE_RATE_PER_MIN:-0}
+      # KB 등록의 '권한 조건' — 셸 플랫폼에 사용자 권한을 묻는다. 토큰이 없으면 쓰지 않는다
+      - PLATFORM_API_URL=${PLATFORM_API_URL:-http://platform-api:9000}
+      - PLATFORM_SERVICE_TOKEN=${PLATFORM_SERVICE_TOKEN:-}
     volumes:
       - ../data/uploads:/data/uploads
       - backend-data:/app/data
