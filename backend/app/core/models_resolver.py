@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.models.provider import CustomProvider, BuiltinProviderConfig
 from app.core.encryption import decrypt
+from app.core.secret_mask import same_origin
 
 logger = logging.getLogger(__name__)
 
@@ -116,17 +117,26 @@ async def resolve_model_config(config: Optional[dict], default_model: str = "gpt
             except Exception as e:
                 logger.error(f"Failed to decrypt API key for builtin {provider}: {e}")
 
-    if config.get("api_key"):
-        api_key = config.get("api_key")
-    if config.get("base_url"):
-        base_url = config.get("base_url")
-    if config.get("embedding_request_format"):
-        embedding_request_format = config["embedding_request_format"]
-
-    # 시크릿(사내 게이트웨이 티켓 등)을 환경변수로 주입할 수 있도록 ${VAR} 치환.
+    # 시크릿(사내 게이트웨이 티켓 등)을 환경변수로 주입할 수 있도록 ${VAR} 치환 — 등록된 값에만 한다.
+    # 아래 config 값은 채팅 요청에서도 오므로 치환하면 서버 환경변수가 밖으로 나갈 수 있다.
     api_key = _expand_env(api_key)
     base_url = _expand_env(base_url)
     extra_headers = {k: _expand_env(v) for k, v in (extra_headers or {}).items()}
+
+    override_url = config.get("base_url")
+    if override_url and base_url and not same_origin(override_url, base_url):
+        # 등록된 키·헤더는 등록된 서버로만 보낸다 (요청의 base_url 로 키를 빼내는 것을 막는다)
+        if config.get("api_key"):
+            extra_headers = {}          # 키와 주소를 직접 준 경우: 등록된 헤더는 섞지 않는다
+        else:
+            logger.warning(f"base_url override ignored for provider {provider_id or provider}: origin differs")
+            override_url = None
+    if config.get("api_key"):
+        api_key = config["api_key"]
+    if override_url:
+        base_url = override_url
+    if config.get("embedding_request_format"):
+        embedding_request_format = config["embedding_request_format"]
 
     return {
         "model": model,

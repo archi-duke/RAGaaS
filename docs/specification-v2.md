@@ -128,7 +128,7 @@ Mongo `:44370`(authSource=admin, DB=ragaas) · Redis `:44375` · Milvus `:44380`
 - 문서: `POST /{kb_id}/documents`, `POST /{kb_id}/documents/upload-text`, `GET /{kb_id}/documents`, `DELETE /{kb_id}/documents/{doc_id}`, `GET .../chunks`, `GET .../pipeline/data`, `POST /ingest/callback`(ingest→backend 콜백)
 - 검색: `POST /{kb_id}/retrieve`, `POST /{kb_id}/chat`, `GET /{kb_id}/chunks/{chunk_id}`
 - 그래프 뷰어(`/api/graph`): `expand`, `schema`, `schema/instances`, `triples/{kb_id}`
-- 프로바이더(`/api/providers`): `GET /`, `PUT /builtin/{id}/key`, `POST /fetch-models`, `POST|PUT|DELETE /custom…`, `GET /custom/{id}/key`
+- 프로바이더(`/api/providers`): `GET /`, `PUT /builtin/{id}/key`, `POST /fetch-models`, `POST|PUT|DELETE /custom…` (저장된 키는 돌려주지 않고, `extra_headers` 값은 가려서 준다)
 - WebSocket: `/api/ws/{kb_id}` (인제스트 진행률)
 
 **ingest_service** (`/api`, 11): `POST /ingest`, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `POST /preview`, `POST /confirm/{preview_id}`, `DELETE /preview/{preview_id}`, `POST /extract-chunk`, `POST /save-chunk-triples`, `GET /health`, `GET /`

@@ -21,6 +21,7 @@ from app.models.provider import (
     BuiltinProviderKeyUpdate,
 )
 from app.core.encryption import encrypt, decrypt
+from app.core.secret_mask import has_masked, mask_headers, same_origin, unmask_headers
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/providers", tags=["providers"])
@@ -139,7 +140,7 @@ async def list_providers(model_type: Optional[str] = None):
             model_list=p.model_list,
             provider_type=p.provider_type,
             has_key=bool(p.encrypted_key),
-            extra_headers=p.extra_headers,
+            extra_headers=mask_headers(p.extra_headers),
             embedding_request_format=getattr(p, "embedding_request_format", "openai") or "openai",
             created_at=p.created_at,
         )
@@ -346,11 +347,24 @@ async def fetch_provider_models(payload: FetchModelsRequest):
 
 
 # ── Custom Provider CRUD ──────────────────────────────────────────────────────
+# 저장된 API Key 를 돌려주는 API 는 두지 않는다. 헤더 값도 가려서 돌려준다 (core/secret_mask.py).
+
+def _has_stored_key(provider: CustomProvider) -> bool:
+    """빈 키도 암호화해 저장하므로 풀어 봐야 안다. 못 풀면 키가 있는 것으로 본다."""
+    if not provider.encrypted_key:
+        return False
+    try:
+        return bool(decrypt(provider.encrypted_key))
+    except ValueError:
+        return True
+
 
 @router.post("/custom", response_model=CustomProviderResponse, status_code=201)
 async def create_custom_provider(payload: CustomProviderCreate):
     if payload.embedding_request_format != "minimal" and not payload.api_key.strip():
         raise HTTPException(status_code=422, detail="api_key is required")
+    if has_masked(payload.extra_headers):
+        raise HTTPException(status_code=422, detail="가려진 헤더 값(********) 대신 실제 값을 입력하세요.")
     try:
         encrypted = encrypt(payload.api_key or "")
     except Exception as e:
@@ -375,7 +389,7 @@ async def create_custom_provider(payload: CustomProviderCreate):
         model_list=provider.model_list,
         provider_type=provider.provider_type,
         has_key=bool(payload.api_key and payload.api_key.strip()),
-        extra_headers=provider.extra_headers,
+        extra_headers=mask_headers(provider.extra_headers),
         embedding_request_format=provider.embedding_request_format,
         created_at=provider.created_at,
     )
@@ -386,11 +400,19 @@ async def update_custom_provider(provider_id: str, payload: CustomProviderCreate
     provider = await CustomProvider.find_one(CustomProvider.provider_id == provider_id)
     if not provider:
         raise HTTPException(status_code=404, detail="Provider not found")
+    # 서버가 바뀌면 저장된 비밀값을 이어 쓰지 않는다 — 주소만 바꿔 저장된 키를 다른 서버로 빼내는 것을 막는다
+    if not same_origin(provider.base_url, payload.base_url):
+        if (_has_stored_key(provider) and not payload.api_key.strip()) or has_masked(payload.extra_headers):
+            raise HTTPException(status_code=422, detail="API 서버 주소를 바꾸려면 API Key 와 가려진 헤더 값을 다시 입력하세요.")
+    try:
+        extra_headers = unmask_headers(payload.extra_headers, provider.extra_headers)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"헤더 '{e}' 는 저장된 값이 없습니다. 실제 값을 입력하세요.")
     provider.name = payload.name
     provider.base_url = payload.base_url.rstrip("/")
     provider.model_list = payload.model_list
     provider.provider_type = payload.provider_type
-    provider.extra_headers = payload.extra_headers or {}
+    provider.extra_headers = extra_headers
     provider.embedding_request_format = payload.embedding_request_format
     provider.updated_at = datetime.utcnow()
     if payload.api_key.strip():
@@ -403,7 +425,7 @@ async def update_custom_provider(provider_id: str, payload: CustomProviderCreate
         model_list=provider.model_list,
         provider_type=provider.provider_type,
         has_key=bool((payload.api_key and payload.api_key.strip()) or provider.encrypted_key),
-        extra_headers=provider.extra_headers,
+        extra_headers=mask_headers(provider.extra_headers),
         embedding_request_format=provider.embedding_request_format,
         created_at=provider.created_at,
     )
@@ -416,15 +438,3 @@ async def delete_custom_provider(provider_id: str):
         raise HTTPException(status_code=404, detail="Provider not found")
     await provider.delete()
     logger.info(f"Custom provider deleted: {provider_id}")
-
-
-@router.get("/custom/{provider_id}/key")
-async def get_decrypted_key(provider_id: str):
-    provider = await CustomProvider.find_one(CustomProvider.provider_id == provider_id)
-    if not provider:
-        raise HTTPException(status_code=404, detail="Provider not found")
-    try:
-        key = decrypt(provider.encrypted_key)
-    except ValueError:
-        raise HTTPException(status_code=500, detail="Failed to decrypt API key")
-    return {"api_key": key, "base_url": provider.base_url}
