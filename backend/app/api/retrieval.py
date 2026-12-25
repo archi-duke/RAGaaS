@@ -152,6 +152,7 @@ class ChatRequest(BaseModel):
     agentic: str = "pipeline"        # pipeline(구성대로) | skip(에이전틱 스테이지 건너뜀 — MCP 기본)
     answer: bool = True              # False 면 답변 생성 없이 근거만
     caller: str = "api"              # ui | api | mcp — 기록용 (동작을 바꾸지 않는다)
+    doc_ids: Optional[List[str]] = None   # 이 문서들 안에서만 검색 (그래프·에이전틱은 건너뜀)
     
     # Model configurations for dynamic model selection
     pipeline_model_config: Optional[dict] = None         # Default chat LLM (backend 필드명)
@@ -401,6 +402,9 @@ async def chat_with_kb(
     if request.agentic == "skip" and any(s.get("type") == sp.AGENTIC_STAGE for s in sp.stages_of(pipeline_config)):
         pipeline_config = sp.without_agentic(pipeline_config)
         _skipped.append(f"agentic ({request.caller})")
+    if request.doc_ids is not None:
+        pipeline_config, _doc_skipped = sp.for_documents(pipeline_config)
+        _skipped.extend(_doc_skipped)
     applied_policy = {"config": _cfg_meta, "caller": request.caller, "answer": request.answer,
                       **sp.summarize(pipeline_config), "skipped": _skipped}
     if applied_policy["graph"] and not applied_policy["graph"]["typo_synonym"]:
@@ -524,6 +528,7 @@ async def chat_with_kb(
             metric_type=metric_type,
             embedding_service=kb_emb_service,
             llm_model_config=llm_config or {},
+            doc_ids=request.doc_ids,
         )
         
         results = exec_ctx.results

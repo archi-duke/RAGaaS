@@ -24,7 +24,8 @@ INSTRUCTIONS = """RAGaaS 지식 그래프 조회 도구.
 - 말을 맞출 때 원문과 영어 표기(오탈자 교정)를 함께 보낸다 (terms_en / names_en).
 - 같은 계열 관계(강도·부호만 다름)를 '긍정 전체'로 찾을 때는 path 배열이나 any 로 묶는다. AND 로 묶지 않는다.
 - query_plan 결과가 zero 면 message 를 읽고 값을 다시 맞추거나 조건을 바꾼다 (서버가 자동 완화하지 않음).
-- 질의로 표현하기 어려운 설명형 질문만 search 를 쓴다."""
+- 질의로 표현하기 어려운 설명형 질문만 search 를 쓴다.
+- list_kbs 의 queryable=false 인 KB 는 그래프가 없다 — 그래프 도구 대신 바로 search 를 쓴다."""
 
 
 def _security() -> TransportSecuritySettings:
@@ -48,11 +49,24 @@ def _err(e: Exception) -> Dict[str, Any]:
 
 @mcp.tool(description="쓸 수 있는 KB 목록. 지식 그래프 조회(describe_kb·query_plan)는 queryable=true 인 KB 만 가능.")
 async def list_kbs() -> Dict[str, Any]:
-    from app.models.knowledge_base import KnowledgeBase
-    rows = await KnowledgeBase.find_all().to_list()
-    return {"kbs": [{"kb_id": str(k.id), "name": k.name, "description": (k.description or "")[:200],
-                     "graph_backend": k.graph_backend or "none",
-                     "queryable": (k.graph_backend or "") == "ontology"} for k in rows]}
+    from app.services.app_search import list_catalog
+    try:
+        return {"kbs": [{"kb_id": k["kb_id"], "name": k["name"], "description": k["description"],
+                         "graph_backend": k["graph_backend"],
+                         "queryable": k["graph_queryable"], "searchable": k["searchable"]}
+                        for k in await list_catalog()]}
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool(description="이 KB 를 볼 수 있는지와 신청 방법. 내용은 주지 않는다. "
+                      "enforced=false 면 접근 등록제가 아직 적용되지 않은 것 (allowed 는 null).")
+async def check_access(kb_id: str) -> Dict[str, Any]:
+    from app.services import app_search
+    try:
+        return await app_search.check_access(kb_id)
+    except Exception as e:
+        return _err(e)
 
 
 @mcp.tool(description="KB 스키마: 유형(kinds)과 멤버 이름, 유형별 경로(path key, 정의, 계열·부호·강도, 값 어휘와 건수), "
@@ -160,28 +174,14 @@ async def get_chunks(kb_id: str, chunk_ids: List[str], max_chars: int = 1500,
 @mcp.tool(description="자연어 검색 (KB 운영 파이프라인, 수 초~수십 초, LLM 사용). 질의 계획으로 표현하기 어려운 "
                       "설명·정의형 질문에만. answer=false(기본)면 답변 생성 없이 근거만 준다. "
                       "agentic=skip(기본)이면 KB 파이프라인의 에이전틱 스테이지를 건너뛴다 (pipeline 이면 구성대로). "
-                      "status=disabled 면 KB 에 검색 필터가 없어 검색하지 않은 것 (결과 0건과 다름).")
-async def search(kb_id: str, query: str, answer: bool = False, top_k: int = 8, agentic: str = "skip") -> Dict[str, Any]:
-    from app.api.retrieval import ChatRequest, chat_with_kb
+                      "status=disabled 면 KB 에 검색 필터가 없어 검색하지 않은 것 (결과 0건과 다름). "
+                      "documents(문서 이름 목록, 정확히 일치)를 주면 그 문서 안에서만 찾는다 (그래프 검색은 건너뜀).")
+async def search(kb_id: str, query: str, answer: bool = False, top_k: int = 8, agentic: str = "skip",
+                 documents: Optional[List[str]] = None) -> Dict[str, Any]:
+    from app.services.app_search import run_search
     try:
-        resp = await chat_with_kb(kb_id, ChatRequest(query=query, config="live", caller="mcp", answer=answer,
-                                                     agentic="pipeline" if agentic == "pipeline" else "skip"))
-        d = resp.model_dump() if hasattr(resp, "model_dump") else dict(resp)
-        if d.get("status") == "disabled":
-            return {"status": "disabled", "reason": "이 KB 의 운영 파이프라인에 검색 필터가 없습니다 — 검색 결과 없음.",
-                    "applied_policy": d.get("applied_policy")}
-        chunks = []
-        for c in (d.get("chunks") or [])[: max(1, min(top_k, 20))]:
-            if c.get("chunk_id") == "GRAPH_METADATA_ONLY":
-                continue
-            chunks.append({"chunk_id": c.get("chunk_id"), "score": c.get("score"),
-                           "text": (c.get("content") or "")[:800]})
-        g = next((c.get("graph_metadata") for c in d.get("chunks") or [] if c.get("graph_metadata")), None) or {}
-        out = {"result_summary": g.get("result_summary"), "triples": (g.get("triples") or [])[:40], "chunks": chunks,
-               "execution_time": d.get("execution_time"), "applied_policy": d.get("applied_policy")}
-        if answer:
-            out["answer"] = d.get("answer")
-        return out
+        return await run_search(kb_id, query, top_k=top_k, answer=answer, documents=documents,
+                                agentic="pipeline" if agentic == "pipeline" else "skip", caller="mcp")
     except Exception as e:
         return _err(e)
 
