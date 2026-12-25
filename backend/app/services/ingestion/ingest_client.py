@@ -178,6 +178,7 @@ class IngestServiceClient:
         subject_restoration_llm: Optional[Dict[str, Any]] = None,
         noun_extraction_llm: Optional[Dict[str, Any]] = None,
         embedding_model: Optional[Dict[str, Any]] = None,
+        replace_existing: bool = False,
     ) -> Dict[str, Any]:
         """구조화 문서(온톨로지 승격 KB) 인제스트 프리뷰 생성.
 
@@ -208,12 +209,14 @@ class IngestServiceClient:
             "subject_restoration_llm": subject_restoration_llm,
             "noun_extraction_llm": noun_extraction_llm,
             "embedding_model": embedding_model,
+            "replace_existing": replace_existing,
         }
 
         async with httpx.AsyncClient(timeout=3600.0) as client:
             response = await client.post(
-                f"{self.base_url}/api/preview",
-                json=payload
+                f"{self.base_url}/api/v2/preview",
+                json=payload,
+                headers=service_headers(),
             )
             response.raise_for_status()
             return response.json()
@@ -241,8 +244,9 @@ class IngestServiceClient:
 
         async with httpx.AsyncClient(timeout=3600.0) as client:
             response = await client.post(
-                f"{self.base_url}/api/confirm/{preview_id}",
-                json=payload
+                f"{self.base_url}/api/v2/confirm/{preview_id}",
+                json=payload,
+                headers=service_headers(),
             )
             response.raise_for_status()
             return response.json()

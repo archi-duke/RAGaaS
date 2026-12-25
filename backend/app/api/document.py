@@ -360,6 +360,7 @@ async def upload_text_document(
 
     # 기존 문서 덮어쓰기 체크
     existing_doc = await DocModel.find_one(DocModel.kb_id == kb_id, DocModel.filename == filename)
+    is_reupload = existing_doc is not None   # 같은 이름을 다시 올림 → 새 내용 저장 직전에 옛 청크·트리플을 지운다
     pipeline_metadata = {}
 
     if existing_doc:
@@ -504,6 +505,7 @@ async def upload_text_document(
                 subject_restoration_llm=model_configs["subject_restoration_llm"],
                 noun_extraction_llm=model_configs["noun_extraction_llm"],
                 embedding_model=model_configs["embedding_model"],
+                replace_existing=is_reupload,
             )
         except Exception as e:
             logger.error(f"[Ingest Text] Service call failed: {e}")
@@ -564,6 +566,7 @@ async def upload_document(
 
     # 2. Handle Document Record (Check for overwrite)
     existing_doc = await DocModel.find_one(DocModel.kb_id == kb_id, DocModel.filename == file.filename)
+    is_reupload = existing_doc is not None   # 같은 이름을 다시 올림 → 새 내용 저장 직전에 옛 청크·트리플을 지운다
     
     # Init Metadata
     pipeline_metadata = {}
@@ -791,6 +794,7 @@ async def upload_document(
                     subject_restoration_llm=model_configs["subject_restoration_llm"],
                     noun_extraction_llm=model_configs["noun_extraction_llm"],
                     embedding_model=model_configs["embedding_model"],
+                    replace_existing=is_reupload,
                 )
 
                 alignment = preview.get("alignment")
@@ -839,6 +843,7 @@ async def upload_document(
                     subject_restoration_llm=model_configs["subject_restoration_llm"],
                     noun_extraction_llm=model_configs["noun_extraction_llm"],
                     embedding_model=model_configs["embedding_model"],
+                    replace_existing=is_reupload,
                     **(await _schema_payload_for(kb, doc.filename)),
                 )
         except Exception as e:
