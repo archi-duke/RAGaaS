@@ -15,6 +15,7 @@ RAGaaS 의 모든 LLM 챗 호출은 이 모듈의 achat()/chat() 한 경로로 �
 import asyncio
 import os
 import random
+import re
 import threading
 import time
 from typing import Any, AsyncIterator, Optional, List, Dict
@@ -153,7 +154,7 @@ def _build_payload(
         raise LLMError("LLM 호출 messages 가 비어 있습니다.")
     payload: dict = {"model": resolved_model, "messages": messages}
     if is_reasoning_model(resolved_model):
-        # OpenAI 추론 모델(gpt-5, o-시리즈): temperature 는 기본값(1)만 허용, max_tokens 대신
+        # OpenAI 추론 모델(gpt-5 이후, o-시리즈): temperature 는 기본값(1)만 허용, max_tokens 대신
         # max_completion_tokens (추론 토큰 포함이므로 넉넉히). 추론 강도는 기본 low.
         if max_tokens is not None:
             payload["max_completion_tokens"] = max(max_tokens * 4, 4000)
@@ -202,9 +203,10 @@ def _handle_response(status_code: int, text: str, url: str, model: str) -> str:
 
 
 def is_reasoning_model(model: Optional[str]) -> bool:
-    """OpenAI 추론 모델 여부 (gpt-5 계열 — chat 변형 제외, o1/o3/o4 계열)."""
+    """OpenAI 추론 모델 여부 (gpt-5 이후 — chat 변형 제외, o1/o3/o4 계열)."""
     m = (model or "").lower()
-    if m.startswith("gpt-5"):
+    gpt = re.match(r"gpt-(\d+)", m)
+    if gpt and int(gpt.group(1)) >= 5:
         return "chat" not in m
     return m.startswith(("o1", "o3", "o4"))
 
