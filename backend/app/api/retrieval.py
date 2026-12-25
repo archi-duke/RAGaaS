@@ -598,7 +598,7 @@ async def chat_with_kb(
         # 결과가 없을 때도 실패를 숨기지 않는다 — 어떤 스테이지가 왜 실패했는지 답변·응답에 싣는다
         if infra_errors:
             answer = "\n".join(ie["message"] for ie in infra_errors) + \
-                "\n검색을 끝내지 못했습니다. '정보 없음' 이 아니라 인프라 문제이니, 인프라를 확인한 뒤 다시 시도해 주세요."
+                "\n검색을 끝내지 못했습니다. '정보 없음' 이 아니라 위 문제 때문이니, 확인한 뒤 다시 시도해 주세요."
         elif stage_failures:
             lines = [f"- {f['stage']} (Stage {f.get('index')}): "
                      + ("오류 — " if f.get("kind") == "error" else "결과 없음 — ") + str(f.get("message") or "")

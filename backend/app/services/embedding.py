@@ -1,6 +1,8 @@
 import httpx
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 from typing import List, Optional, TYPE_CHECKING
+
+from app.core import infra
 
 if TYPE_CHECKING:
     from app.models.knowledge_base import KnowledgeBase
@@ -82,6 +84,17 @@ class EmbeddingService:
             self.client = AsyncOpenAI(**client_kwargs)
 
     async def get_embeddings(self, texts: List[str]) -> List[List[float]]:
+        """실패는 그대로 올리고, 삼켜져도 사용자가 알 수 있게 요청 기록에도 남긴다."""
+        try:
+            return await self._embed(texts)
+        except (APIStatusError, httpx.HTTPStatusError) as e:
+            infra.note("embedding", infra.model_kind(e.response.status_code, e.response.text))
+            raise
+        except (APIConnectionError, httpx.RequestError) as e:
+            infra.note("embedding", "timeout" if isinstance(e, (APITimeoutError, httpx.TimeoutException)) else "connect")
+            raise
+
+    async def _embed(self, texts: List[str]) -> List[List[float]]:
         if self.embedding_request_format == "minimal":
             return await self._get_embeddings_minimal(texts)
         if self.client is None:

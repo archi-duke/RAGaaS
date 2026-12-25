@@ -28,7 +28,7 @@
   "score": 0.71, "text": "…", "truncated": false}], "answer": null, "unmatched_documents": [], "skipped": [], "errors": []}
 ```
 
-- `status`: `ok`(0건도 포함) · `partial`(일부 단계 실패) · `disabled`(KB 에 검색 필터가 없어 검색하지 않음). 근거 없이 실패하면 503.
+- `status`: `ok`(0건도 포함) · `partial`(일부 단계 실패) · `disabled`(KB 에 검색 필터가 없어 검색하지 않음). 근거 없이 실패하면 503. 모델 제공자의 실패(잔액 부족, 한도 초과, 인증 거부, 연결 실패)도 실패로 본다. 모델 없이 대체 방식으로 찾은 결과는 `partial` 이다.
 - 원문 조회는 상태 필드가 없으므로 검색 필터가 없는 KB 면 409 `search_disabled` 다. 검색은 200 에 `status: disabled` 로 알린다.
 - `score` 는 같은 응답 안의 순서용이다. KB 마다 파이프라인이 달라 서로 비교할 수 없다.
 
