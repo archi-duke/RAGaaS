@@ -51,6 +51,7 @@
 | 401 | `unauthenticated` | 신원을 확인하지 못함 |
 | 429 | `rate_limited` | 호출 상한을 넘음. `Retry-After` 뒤 다시 시도 |
 | 503 | `identity_unavailable` | 로그인 확인 서버가 응답하지 않음 |
+| 503 | `authority_unavailable` | 셸 플랫폼에서 사용자 권한을 확인하지 못함. 잠시 뒤 다시 시도 |
 | 403 | `kb_forbidden` | KB 는 보이지만 볼 권한이 없음 (5단계부터) |
 | 404 | `kb_not_found` | KB 가 없음. **숨긴 KB 에 권한이 없을 때도 똑같이 404** — 있다는 사실을 알리지 않는다 |
 | 404 | `chunk_not_found` | 그 KB 에 청크가 없음. 다른 KB 의 `chunk_id` 도 여기에 해당 |

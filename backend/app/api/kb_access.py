@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core import caller as cl
 from app.core.platform_auth import identity_required
 from app.services import kb_access as ka
+from app.services import platform_authority as pa
 
 router = APIRouter()
 
@@ -54,7 +55,7 @@ class _Body(BaseModel):
 
 
 class GrantBody(_Body):
-    subject_type: Literal["user", "group", "agent", "app"]
+    subject_type: Literal["user", "group", "authority", "agent", "app"]
     subject_id: str = Field(min_length=1, max_length=200)
     role: Literal["reader", "editor", "owner"] = "reader"
     reason: str = Field("", max_length=500)
@@ -99,7 +100,16 @@ def _clean_subject(kind: str, sid: str, role: str) -> str:
     if not sid:
         raise HTTPException(422, "등록할 ID 를 적어 주세요.")
     if kind == "group" and sid != ka.EVERYONE:
-        raise HTTPException(422, "그룹 명단이 아직 연결되지 않아 그룹은 everyone(모든 사용자)만 등록할 수 있습니다.")
+        raise HTTPException(422, "그룹은 everyone(모든 사용자)만 등록할 수 있습니다. 일부 사람은 권한 조건으로 등록해 주세요.")
+    if kind == "authority":
+        cond = pa.parse(sid)
+        if cond is None:
+            raise HTTPException(422, "권한 조건은 '앱:코드>=레벨' 형식으로 적어 주세요. 예: agent_plt:AGENT>=15")
+        if not pa.configured():
+            raise HTTPException(422, "셸 플랫폼의 권한 조회가 아직 연결되지 않아 권한 조건을 등록할 수 없습니다.")
+        if role != "reader":
+            raise HTTPException(422, "권한 조건은 읽기(reader)로만 등록할 수 있습니다.")
+        return str(cond)
     if kind in ("agent", "app") and role != "reader":
         raise HTTPException(422, "Agent 와 앱은 읽기(reader)로만 등록할 수 있습니다.")
     if kind == "group" and role != "reader":
@@ -128,7 +138,7 @@ async def overview(kb_id: str):
     await _exists(kb_id)
     s = await KbAccessSettings.get(kb_id) or KbAccessSettings(id=kb_id)
     rows = await KbGrant.find({"kb_id": kb_id}).sort("subject_type", "subject_id").to_list()
-    return {"mode": ka.mode(), "settings": _settings(s),
+    return {"mode": ka.mode(), "authority_ready": pa.configured(), "settings": _settings(s),
             "grants": [_grant(g) for g in rows if g.status == "active"],
             "requests": [_grant(g) for g in rows if g.status == "requested"]}
 

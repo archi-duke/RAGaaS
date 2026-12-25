@@ -14,18 +14,19 @@ import hashlib
 import logging
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 from app.core import caller as cl
+from app.services import platform_authority as pa
 
 logger = logging.getLogger(__name__)
 
 EVERYONE = "everyone"
-SUBJECT_TYPES = ("user", "group", "agent", "app")
+AUTHORITY_UNKNOWN = "authority_unavailable"
 ROLES = ("reader", "editor", "owner")
 NEEDS = {"read": "reader", "write": "editor", "manage": "owner"}
 CACHE_SEC = 10                  # 해제가 곧 반영되게 짧게
@@ -50,6 +51,8 @@ class Policy:
     grants: Dict[Tuple[str, str], str] = field(default_factory=dict)    # (종류, ID) → role
     discoverable: bool = True
     allow_unattended: bool = False
+    by_authority: FrozenSet[str] = frozenset()      # 이 요청에 나온 사람 중 '권한 조건' 을 만족하는 사람 (with_authority)
+    authority_unknown: bool = False                 # 셸에서 확인하지 못한 사람이 있음
 
 
 @dataclass
@@ -66,7 +69,8 @@ def _has(policy: Policy, kind: str, sid: str, need: str) -> bool:
 
 
 def _person_ok(policy: Policy, user_id: str, need: str) -> bool:
-    return bool(user_id) and (_has(policy, "user", user_id, need) or _has(policy, "group", EVERYONE, need))
+    return bool(user_id) and (_has(policy, "user", user_id, need) or _has(policy, "group", EVERYONE, need)
+                              or (need == "reader" and user_id in policy.by_authority))
 
 
 def _receiver_ok(policy: Policy, who: str) -> bool:
@@ -111,11 +115,28 @@ def evaluate(policy: Policy, c: cl.Caller, action: str = "read", ops: Iterable[s
     return Decision(not reasons, reasons)
 
 
-def judge(policy: Policy, c: cl.Caller, action: str = "read") -> Decision:
+async def with_authority(policy: Policy, c: cl.Caller) -> Policy:
+    """등록에 권한 조건이 있으면, 다른 등록으로 볼 수 없는 사람만 셸에 물어 채운다."""
+    conds = [x for x in (pa.parse(sid) for kind, sid in policy.grants if kind == "authority") if x]
+    if not conds:
+        return policy
+    people = [u for u in (c.user_id, *c.audience) if u and not u.startswith("group:")
+              and not _person_ok(policy, u, "reader")]
+    if not c.service and c.user_id in operators():
+        people = []
+    ok, failed = await pa.matching(people, conds)
+    return replace(policy, by_authority=frozenset(ok), authority_unknown=failed)
+
+
+async def judge(policy: Policy, c: cl.Caller, action: str = "read") -> Decision:
     """지금 요청의 판정. 막는 모드에서는 확인된 신원만 받는다."""
     if mode() == "enforce" and not c.verified:
         return Decision(False, ["identity_not_verified"])
-    return evaluate(policy, c, action, operators())
+    policy = await with_authority(policy, c)
+    d = evaluate(policy, c, action, operators())
+    if not d.allowed and policy.authority_unknown:
+        d.reasons.append(AUTHORITY_UNKNOWN)
+    return d
 
 
 # ── 등록 상태 읽기 ───────────────────────────────────────────────────────────
@@ -170,6 +191,12 @@ def forbidden(kb_id: str, reasons: List[str]) -> HTTPException:
                                                   "reasons": reasons, "request": request_info(kb_id)})
 
 
+def _only_unknown(reasons: List[str]) -> bool:
+    """셸에 물어봤다면 허용됐을 수도 있는 거부인가 — 다른 이유가 있으면 다시 시도해도 같다."""
+    return AUTHORITY_UNKNOWN in reasons and set(reasons) <= {AUTHORITY_UNKNOWN, "user_not_registered",
+                                                             "audience_not_registered"}
+
+
 _tasks: set = set()
 
 
@@ -188,11 +215,14 @@ async def require_kb(kb_id: str, action: str = "read", strict: bool = False) -> 
     policy = await load_policy(kb_id)
     if policy is None:
         raise not_found()
-    d = judge(policy, c, action)
+    d = await judge(policy, c, action)
     if d.allowed:
         return
     await _record_quietly(kb_id, c, action, d.reasons, True)
-    can_see = policy.discoverable or (action != "read" and judge(policy, c, "read").allowed)
+    can_see = policy.discoverable or (action != "read" and (await judge(policy, c, "read")).allowed)
+    if can_see and _only_unknown(d.reasons):
+        raise HTTPException(status_code=503, detail={"code": AUTHORITY_UNKNOWN,
+                                                     "message": "권한을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요."})
     raise forbidden(kb_id, d.reasons) if can_see else not_found()
 
 
@@ -201,7 +231,7 @@ async def can_read(kb_id: str, c: cl.Caller) -> bool:
     if mode() != "enforce":
         return True
     policy = await load_policy(kb_id)
-    return policy is not None and judge(policy, c, "read").allowed
+    return policy is not None and (await judge(policy, c, "read")).allowed
 
 
 async def _report(kb_id: str, c: cl.Caller, action: str) -> None:
@@ -209,7 +239,7 @@ async def _report(kb_id: str, c: cl.Caller, action: str) -> None:
         policy = await load_policy(kb_id)
         if policy is None:
             return
-        d = judge(policy, c, action)
+        d = await judge(policy, c, action)
         if not d.allowed:
             await _record(kb_id, c, action, d.reasons, False)
     except Exception as e:      # 기록 실패가 요청에 영향을 주지 않는다
@@ -244,7 +274,7 @@ async def describe(kb_id: str) -> Dict[str, Any]:
     policy = await load_policy(kb_id)
     if policy is None:
         raise not_found()
-    d = judge(policy, cl.current(), "read")
+    d = await judge(policy, cl.current(), "read")
     if mode() != "enforce":
         return {"kb_id": kb_id, "enforced": False, "allowed": None, "would_allow": d.allowed, "reasons": d.reasons,
                 "message": "KB 접근 등록제가 아직 적용되지 않았습니다. would_allow 는 적용되면 나올 판정입니다.",
@@ -263,7 +293,7 @@ async def visibility(kb_id: str) -> Tuple[bool, Optional[bool]]:
     policy = await load_policy(kb_id)
     if policy is None:
         return False, False
-    ok = judge(policy, cl.current(), "read").allowed
+    ok = (await judge(policy, cl.current(), "read")).allowed
     return ok or policy.discoverable, ok
 
 
