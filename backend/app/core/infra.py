@@ -18,6 +18,15 @@ SERVICES = {
     "milvus": "Milvus(벡터 저장소)",
     "fuseki": "Fuseki(그래프 저장소)",
     "neo4j": "Neo4j(그래프 저장소)",
+    "llm": "언어 모델",
+    "embedding": "임베딩 모델",
+}
+MODEL_KINDS = {
+    "quota": "모델 제공자의 잔액이나 사용 한도가 부족합니다",
+    "auth": "모델 제공자가 인증을 거부했습니다",
+    "rate": "모델 제공자의 호출 한도를 넘었습니다",
+    "rejected": "모델 제공자가 요청을 거부했습니다",
+    "server": "모델 제공자에서 오류가 났습니다",
 }
 
 # 요청마다 새 dict. 스레드(to_thread)·태스크로 컨텍스트가 복사돼도 같은 객체를 가리킨다.
@@ -31,7 +40,7 @@ def begin() -> None:
 
 
 def note(service: str, kind: str) -> None:
-    """응답 없음을 기록. kind: connect(연결 실패) | timeout(시간 초과). 요청 밖에서는 아무 일도 하지 않는다."""
+    """응답 없음을 기록. kind: connect(연결 실패) | timeout(시간 초과), 모델은 MODEL_KINDS 도. 요청 밖에서는 아무 일도 하지 않는다."""
     rec = _FAILURES.get()
     if rec is None:
         return
@@ -56,6 +65,9 @@ def noted(service: str) -> bool:
 
 
 def message(service: str, kind: str) -> str:
+    if service in ("llm", "embedding"):
+        what = MODEL_KINDS.get(kind) or ("응답 시간이 초과됐습니다" if kind == "timeout" else "연결되지 않습니다")
+        return f"모델 호출 실패 ({SERVICES[service]}): {what}."
     what = "응답 시간이 초과됐습니다" if kind == "timeout" else "연결되지 않습니다"
     return f"인프라 응답 없음: {SERVICES.get(service, service)}에 {what}."
 
@@ -63,6 +75,24 @@ def message(service: str, kind: str) -> str:
 def errors() -> List[Dict[str, str]]:
     return [{"service": s, "kind": c["kind"], "message": message(s, c["kind"])}
             for s, c in (_FAILURES.get() or {}).items()]
+
+
+def model_kind(status: int, text: str = "") -> Optional[str]:
+    """모델 제공자의 HTTP 응답이 실패인가 → quota | auth | rate | server | rejected | None.
+
+    잔액 부족도 429 로 오는 제공자가 있다 (Z.ai 1113, OpenAI insufficient_quota) — 기다려도 풀리지 않으므로 나눈다.
+    """
+    if status < 400:
+        return None
+    t = (text or "").lower()
+    if status == 402 or (status in (400, 403, 429) and any(
+            k in t for k in ('"1113"', "insufficient_quota", "insufficient balance", "insufficient credit"))):
+        return "quota"
+    if status in (401, 403):
+        return "auth"
+    if status == 429:
+        return "rate"
+    return "server" if status >= 500 else "rejected"
 
 
 def network_kind(e: BaseException) -> Optional[str]:

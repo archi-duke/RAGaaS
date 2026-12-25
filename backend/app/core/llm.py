@@ -22,6 +22,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.core import infra
+
 DEFAULT_TIMEOUT = 120.0
 
 # ── 공급자별 동시 호출 제한 + 429 재시도 ───────────────────────────────────────
@@ -168,8 +170,20 @@ def _build_payload(
     return payload
 
 
+def _worth_retry(status_code: int, text: str) -> bool:
+    """잠깐의 호출 한도(429)만 다시 시도한다. 잔액 부족은 기다려도 같다."""
+    return infra.model_kind(status_code, text) == "rate"
+
+
+def _connect_error(e: Exception, url: str) -> LLMError:
+    infra.note("llm", "timeout" if isinstance(e, httpx.TimeoutException) else "connect")
+    return LLMError(f"LLM 게이트웨이 연결 실패 (endpoint={url}): {e}")
+
+
 def _handle_response(status_code: int, text: str, url: str, model: str) -> str:
     if status_code >= 400:
+        # 호출한 단계가 예외를 삼켜도 '결과 없음' 으로 보이지 않게 요청 기록에 남긴다
+        infra.note("llm", infra.model_kind(status_code, text))
         raise LLMError(
             f"LLM 호출 오류 {status_code} (endpoint={url}, model={model}): {_truncate(text)}"
         )
@@ -224,8 +238,8 @@ async def achat(
                 async with httpx.AsyncClient(timeout=timeout) as client:
                     resp = await client.post(url, headers=headers, json=payload)
         except httpx.RequestError as e:
-            raise LLMError(f"LLM 게이트웨이 연결 실패 (endpoint={url}): {e}") from e
-        if resp.status_code == 429 and attempt < LLM_RATE_RETRIES:
+            raise _connect_error(e, url) from e
+        if attempt < LLM_RATE_RETRIES and _worth_retry(resp.status_code, resp.text):
             await asyncio.sleep(_retry_wait(resp, attempt))   # 줄 밖에서 기다린다
             continue
         return _handle_response(resp.status_code, resp.text, url, payload["model"])
@@ -258,12 +272,13 @@ async def achat_stream(
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:
                     async with client.stream("POST", url, headers=headers, json=payload) as resp:
-                        if resp.status_code == 429 and attempt < LLM_RATE_RETRIES:
-                            retry = True
-                            wait = _retry_wait(resp, attempt)
-                        elif resp.status_code >= 400:
+                        if resp.status_code >= 400:
                             body = (await resp.aread()).decode("utf-8", "replace")
-                            _handle_response(resp.status_code, body, url, payload["model"])
+                            if attempt < LLM_RATE_RETRIES and _worth_retry(resp.status_code, body):
+                                retry = True
+                                wait = _retry_wait(resp, attempt)
+                            else:
+                                _handle_response(resp.status_code, body, url, payload["model"])
                         else:
                             async for line in resp.aiter_lines():
                                 line = line.strip()
@@ -283,7 +298,7 @@ async def achat_stream(
                                         got_any = True
                                         yield piece
             except httpx.RequestError as e:
-                raise LLMError(f"LLM 게이트웨이 연결 실패 (endpoint={url}): {e}") from e
+                raise _connect_error(e, url) from e
         if retry:
             await asyncio.sleep(wait)
             continue
@@ -314,8 +329,8 @@ def chat(
                 with httpx.Client(timeout=timeout) as client:
                     resp = client.post(url, headers=headers, json=payload)
         except httpx.RequestError as e:
-            raise LLMError(f"LLM 게이트웨이 연결 실패 (endpoint={url}): {e}") from e
-        if resp.status_code == 429 and attempt < LLM_RATE_RETRIES:
+            raise _connect_error(e, url) from e
+        if attempt < LLM_RATE_RETRIES and _worth_retry(resp.status_code, resp.text):
             time.sleep(_retry_wait(resp, attempt))
             continue
         return _handle_response(resp.status_code, resp.text, url, payload["model"])
