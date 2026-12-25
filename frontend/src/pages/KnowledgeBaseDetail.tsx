@@ -15,6 +15,7 @@ import SearchResults from '../components/SearchResults';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
 import GraphDataTable from '../components/GraphDataTable';
+import AccessPanel from '../components/AccessPanel';
 import { wsBase } from '../platform/config';
 
 
@@ -628,6 +629,13 @@ export default function KnowledgeBaseDetail() {
                     </button>
                 )}
 
+                <button
+                    className={clsx('tab', activeTab === 'access' && 'active')}
+                    onClick={() => setActiveTab('access')}
+                >
+                    Access
+                </button>
+
                 {/* WebSocket Status Indicator */}
                 <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '6px', marginRight: '10px' }}>
                     <span style={{
@@ -646,6 +654,8 @@ export default function KnowledgeBaseDetail() {
             </div>
 
             {/* Tab Content */}
+            {activeTab === 'access' && id && <AccessPanel kbId={id} />}
+
             {activeTab === 'documents' && (
                 <div style={{ flex: 1, overflow: 'auto' }}>
                     <DocumentsTab

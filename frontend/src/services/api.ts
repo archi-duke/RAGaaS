@@ -473,3 +473,18 @@ export const providerApi = {
 };
 
 export default api;
+
+// KB 접근 등록제 (docs/design/agent/design-kb-access.md)
+export const accessApi = {
+    overview: (kbId: string) => api.get(`knowledge-bases/${kbId}/access/grants`),
+    grant: (kbId: string, body: { subject_type: string; subject_id: string; role: string; expires_at: string | null }) =>
+        api.post(`knowledge-bases/${kbId}/access/grants`, body),
+    revoke: (kbId: string, grantId: string) => api.delete(`knowledge-bases/${kbId}/access/grants/${grantId}`),
+    decide: (kbId: string, grantId: string, approve: boolean) => api.post(`knowledge-bases/${kbId}/access/requests/${grantId}/decision`, { approve }),
+    settings: (kbId: string, body: { discoverable?: boolean; allow_unattended?: boolean }) => api.put(`knowledge-bases/${kbId}/access/settings`, body),
+    denials: (kbId: string) => api.get(`knowledge-bases/${kbId}/access/denials`),
+    events: (kbId: string) => api.get(`knowledge-bases/${kbId}/access/events`),
+    me: (kbId: string) => api.get(`knowledge-bases/${kbId}/access/me`),
+    request: (kbId: string, body: { role: string; reason: string }) => api.post(`knowledge-bases/${kbId}/access/requests`, body),
+    catalog: () => api.get('search/knowledge-bases'),
+};

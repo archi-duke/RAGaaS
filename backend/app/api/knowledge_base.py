@@ -18,6 +18,8 @@ import json
 from app.core.fuseki import fuseki_client
 from app.models.prompt import PromptTemplate
 
+from app.services import kb_access
+
 router = APIRouter()
 
 
@@ -57,6 +59,10 @@ async def create_knowledge_base(kb: KnowledgeBaseCreate):
     else:
         db_kb.pipeline_config = {"stages": [{"type": "smalltalk", "params": {}}]}
     await db_kb.insert()
+    try:
+        await kb_access.add_creator(str(db_kb.id))
+    except Exception as e:
+        print(f"[KB Access] 만든 사람 등록 실패: {e}")
     
     # Create Milvus collection
     try:
@@ -80,6 +86,8 @@ async def list_knowledge_bases(skip: int = 0, limit: int = 100):
     
     kbs_with_stats = []
     for kb in kbs:
+        if (await kb_access.visibility(str(kb.id)))[1] is False:     # 설정까지 담긴 목록 — 볼 수 있는 KB 만
+            continue
         # TODO: Implement MongoDB Aggregation for document count
         doc_count = 0 
         
@@ -496,6 +504,10 @@ async def delete_knowledge_base(kb_id: str):
     
     # 2. Delete KB record from MongoDB
     await kb.delete()
+    try:
+        await kb_access.forget_kb(kb_id)
+    except Exception as e:
+        print(f"[KB Delete] 접근 등록 정리 실패: {e}")
     print(f"[KB Delete] KB record deleted from MongoDB")
     
     # 3. Drop Milvus collection (entire KB collection)

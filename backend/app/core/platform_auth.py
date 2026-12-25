@@ -20,10 +20,13 @@
 """
 import hmac
 import os
+from dataclasses import replace
 
 import httpx
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+
+from app.core import caller as cl
 
 # 신원 없이 통과하는 공개 경로 (서비스별 자체 정의 — 계약 05 §1-2)
 PUBLIC_PATHS = (
@@ -89,6 +92,7 @@ async def platform_auth_middleware(request: Request, call_next):
         expected = os.getenv("SERVICE_TOKEN", "")
         if expected and hmac.compare_digest(service_token, expected):
             request.state.user_id = headers.get("X-User-Id", "")
+            cl.set_current(cl.from_service(headers))
             return await call_next(request)
         return JSONResponse(status_code=401, content={"detail": "invalid service token"})
 
@@ -100,6 +104,7 @@ async def platform_auth_middleware(request: Request, call_next):
         if not loginid:
             return JSONResponse(status_code=401, content={"detail": "unauthorized"})
         request.state.user_id = loginid
+        cl.set_current(cl.Caller(user_id=loginid, verified=True))
         return await call_next(request)
 
     # 5. dev 폴백
@@ -108,6 +113,11 @@ async def platform_auth_middleware(request: Request, call_next):
         or headers.get("X-Dev-User")
         or os.getenv("DEV_USER", "dev")
     )
+    # 확인되지 않은 신원 (verified=False) — KB 접근 기록에만 쓰인다. Agent 가 부른 것이면 서비스 호출로 적는다
+    if headers.get("X-Agent-Id"):
+        cl.set_current(replace(cl.from_service(headers), verified=False))
+    else:
+        cl.set_current(cl.Caller(user_id=request.state.user_id))
     return await call_next(request)
 
 

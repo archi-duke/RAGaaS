@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
+from app.services import kb_access
 from app.services.retrieval import search_policy as sp
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -78,6 +79,7 @@ async def describe_kb(kb_id: str, kinds: Optional[List[str]] = None, max_values:
                       format: str = "compact", min_members: int = 2) -> Dict[str, Any]:
     from app.services.agent_query import catalog
     try:
+        await kb_access.require_kb(kb_id)
         pol, off = await sp.guard(kb_id, "graph")
         if off:
             return off
@@ -95,6 +97,7 @@ async def lookup_values(kb_id: str, terms: List[str], terms_en: Optional[Dict[st
                         kind: Optional[str] = None, limit: int = 8) -> Dict[str, Any]:
     from app.services.agent_query import catalog
     try:
+        await kb_access.require_kb(kb_id)
         pol, off = await sp.guard(kb_id, "graph")
         if off:
             return off
@@ -113,6 +116,7 @@ async def resolve_entities(kb_id: str, names: List[str], names_en: Optional[Dict
                            kind: Optional[str] = None, limit: int = 5) -> Dict[str, Any]:
     from app.services.agent_query import catalog
     try:
+        await kb_access.require_kb(kb_id)
         _, off = await sp.guard(kb_id, "graph")
         if off:
             return off
@@ -135,6 +139,7 @@ async def query_plan(kb_id: str, kind: str, where: Optional[Any] = None, return_
                      schema_version: Optional[str] = None) -> Dict[str, Any]:
     from app.services.agent_query.plan import run_plan
     try:
+        await kb_access.require_kb(kb_id)
         _, off = await sp.guard(kb_id, "graph")
         if off:
             return off
@@ -151,6 +156,7 @@ async def query_plan(kb_id: str, kind: str, where: Optional[Any] = None, return_
 async def describe_entity(kb_id: str, name: str, name_en: Optional[str] = None, kind: Optional[str] = None) -> Dict[str, Any]:
     from app.services.agent_query import catalog
     try:
+        await kb_access.require_kb(kb_id)
         _, off = await sp.guard(kb_id, "graph")
         if off:
             return off
@@ -165,6 +171,7 @@ async def get_chunks(kb_id: str, chunk_ids: List[str], max_chars: int = 1500,
                      expand_doc: bool = False) -> Dict[str, Any]:
     from app.services.agent_query import catalog
     try:
+        await kb_access.require_kb(kb_id)
         _, off = await sp.guard(kb_id, "search")
         if off:
             return off
@@ -182,6 +189,7 @@ async def search(kb_id: str, query: str, answer: bool = False, top_k: int = 8, a
                  documents: Optional[List[str]] = None) -> Dict[str, Any]:
     from app.services.app_search import run_search
     try:
+        await kb_access.require_kb(kb_id)
         return await run_search(kb_id, query, top_k=top_k, answer=answer, documents=documents,
                                 agentic="pipeline" if agentic == "pipeline" else "skip", caller="mcp")
     except Exception as e:

@@ -52,7 +52,10 @@ app.middleware("http")(platform_auth_middleware)
 async def root():
     return {"message": "Welcome to RAG Management System API"}
 
+from fastapi import Depends
 from app.api import knowledge_base, document, retrieval
+from app.api import kb_access
+KB_GUARD = [Depends(kb_access.kb_guard)]     # KB 접근 확인 (docs/design/agent/design-kb-access.md)
 from app.core.database import init_db # engine, Base removed
 from app.core.milvus import connect_milvus
 from app.core.websocket_manager import manager
@@ -60,24 +63,26 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 # 플랫폼 계약 05 §4 — 백엔드 API 베이스 경로는 /api/v2 표준
 # (게이트웨이가 /ragaas 프리픽스를 strip 하고 /api/v2/... 로 전달 — 경로 v2)
-app.include_router(knowledge_base.router, prefix="/api/v2/knowledge-bases", tags=["Knowledge Base"])
-app.include_router(document.router, prefix="/api/v2/knowledge-bases", tags=["Documents"])
-app.include_router(retrieval.router, prefix="/api/v2/knowledge-bases", tags=["Retrieval"])
+app.include_router(knowledge_base.router, prefix="/api/v2/knowledge-bases", tags=["Knowledge Base"], dependencies=KB_GUARD)
+app.include_router(document.router, prefix="/api/v2/knowledge-bases", tags=["Documents"], dependencies=KB_GUARD)
+app.include_router(retrieval.router, prefix="/api/v2/knowledge-bases", tags=["Retrieval"], dependencies=KB_GUARD)
+
+app.include_router(kb_access.router, prefix="/api/v2/knowledge-bases", tags=["KB Access"], dependencies=KB_GUARD)
 
 # KB 스키마 매핑 제안·규칙 (docs/design/schema/design-schema-mismatch.md)
 from app.api import schema_alignment
-app.include_router(schema_alignment.router, prefix="/api/v2/knowledge-bases", tags=["Schema Alignment"])
+app.include_router(schema_alignment.router, prefix="/api/v2/knowledge-bases", tags=["Schema Alignment"], dependencies=KB_GUARD)
 
 from app.api import graph_viewer
-app.include_router(graph_viewer.router, prefix="/api/v2/graph", tags=["Graph Viewer"])
+app.include_router(graph_viewer.router, prefix="/api/v2/graph", tags=["Graph Viewer"], dependencies=KB_GUARD)
 
 # 외부 에이전트용 조회 (docs/design/agent/design-mcp-agent-query.md) — 읽기 전용, LLM 없음
 from app.api import agent_query
-app.include_router(agent_query.router, prefix="/api/v2/knowledge-bases", tags=["Agent Query"])
+app.include_router(agent_query.router, prefix="/api/v2/knowledge-bases", tags=["Agent Query"], dependencies=KB_GUARD)
 
 # 앱용 검색 — 작고 안정된 계약 (docs/design/agent/design-app-search-api.md)
 from app.api import app_search
-app.include_router(app_search.router, prefix="/api/v2/search", tags=["App Search"])
+app.include_router(app_search.router, prefix="/api/v2/search", tags=["App Search"], dependencies=KB_GUARD)
 
 # MCP 서버 (Streamable HTTP, /api/mcp → 게이트웨이 /ragaas/api/mcp) — docs/design/agent/design-mcp-agent-query.md §5
 try:

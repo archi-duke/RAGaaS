@@ -51,6 +51,9 @@ services:
       - GITEA_TOKEN=${GITEA_TOKEN:-}
       - GITEA_ORG=${GITEA_ORG:-ragaas}
       - GITEA_PIPELINE_REPO=${GITEA_PIPELINE_REPO:-ragaas-pipelines}
+      # KB 접근 등록제 (docs/design/agent/design-kb-access.md): report | enforce | off
+      - KB_ACCESS_MODE=${KB_ACCESS_MODE:-report}
+      - RAGAAS_ADMINS=${RAGAAS_ADMINS:-}
     volumes:
       - ../data/uploads:/data/uploads
       - backend-data:/app/data
