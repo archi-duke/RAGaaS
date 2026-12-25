@@ -137,16 +137,34 @@ class IngestRequest(BaseModel):
     # KB 스키마 매핑 (docs/design/schema/design-schema-mismatch.md §5) — backend 가 규칙·어휘를 실어 보낸다
     schema_rules: Optional[List[Dict[str, Any]]] = None
     schema_vocab: Optional[Dict[str, Any]] = None
-    replace_existing: bool = False  # 재정규화: 추출 성공 후 같은 doc_id 의 기존 데이터를 지우고 삽입
+    replace_existing: bool = False  # 재정규화·다시 올리기: 추출 성공 후 같은 doc_id 의 기존 데이터를 지우고 삽입
+
+
+async def _delete_doc_data(kb_id: str, doc_id: str, graph_store: str, has_graph: bool = True) -> None:
+    """같은 문서의 이전 청크·트리플을 지운다. 벡터 전용 KB(has_graph=False)는 그래프 DB 를 부르지 않는다."""
+    print(f"[Ingest] replace_existing: deleting previous data for doc {doc_id}")
+    await milvus_connector.delete_by_doc_id(kb_id, doc_id)
+    if not has_graph:
+        return
+    if graph_store == "fuseki":
+        await fuseki_connector.delete_by_doc_id(kb_id, doc_id)
+    else:
+        await neo4j_connector.delete_by_doc_id(kb_id, doc_id)
 
 
 async def _delete_existing_doc_data(request: "IngestRequest") -> None:
-    print(f"[IngestJob] replace_existing: deleting previous data for doc {request.doc_id}")
-    await milvus_connector.delete_by_doc_id(request.kb_id, request.doc_id)
-    if request.graph_store == "fuseki":
-        await fuseki_connector.delete_by_doc_id(request.kb_id, request.doc_id)
-    else:
-        await neo4j_connector.delete_by_doc_id(request.kb_id, request.doc_id)
+    await _delete_doc_data(request.kb_id, request.doc_id, request.graph_store,
+                           has_graph=request.graph.extractor_type != GraphExtractorType.NONE)
+
+
+def _cancel_active_jobs(kb_id: str, doc_id: str) -> None:
+    """같은 문서를 다시 올리면 아직 저장 전인 이전 작업을 멈춘다 — 늦게 끝난 옛 작업이 옛 청크를 다시 넣지 않게."""
+    for jid, job in jobs.items():
+        if (job.get("kb_id") == kb_id and job.get("doc_id") == doc_id
+                and job["status"] in (JobStatus.PENDING, JobStatus.PROCESSING)):
+            job["status"] = JobStatus.CANCELLED
+            job["updated_at"] = datetime.utcnow().isoformat()
+            print(f"[Ingest] Job {jid} superseded by re-upload of doc {doc_id}")
 
 
 class IngestResponse(BaseModel):
@@ -201,6 +219,8 @@ async def send_pipeline_status(callback_url: str, job_id: str, doc_id: str, kb_i
 async def process_ingest_job(job_id: str, request: IngestRequest):
     """Process ingestion job in background"""
     try:
+        if jobs[job_id]["status"] == JobStatus.CANCELLED:      # 시작 전에 취소됨 (다시 올리기 등)
+            return
         print(f"[IngestJob] Starting job {job_id} for doc {request.doc_id}")
         jobs[job_id]["status"] = JobStatus.PROCESSING
         jobs[job_id]["updated_at"] = datetime.utcnow().isoformat()
@@ -500,6 +520,8 @@ async def create_ingest_job(
     background_tasks: BackgroundTasks
 ):
     """Create an ingestion job"""
+    if request.replace_existing:
+        _cancel_active_jobs(request.kb_id, request.doc_id)
     job_id = str(uuid.uuid4())
     
     # Register job
@@ -761,6 +783,7 @@ class PreviewRequest(BaseModel):
     sampling_size: Optional[int] = None  # For Doc2Graph Dictionary (Phase 1)
     entity_dictionary: Optional[Dict[str, Any]] = None # Pre-computed dictionary
     callback_url: Optional[str] = None # For granular status updates
+    replace_existing: bool = False  # 다시 올리기: 확정할 때 같은 doc_id 의 기존 데이터를 지우고 삽입
     # Model configurations
     ingest_llm: Optional[Dict[str, Any]] = None
     chunk_grouping_llm: Optional[Dict[str, Any]] = None
@@ -918,6 +941,7 @@ async def create_preview(request: PreviewRequest):
             "kb_id": request.kb_id,
             "doc_id": request.doc_id,
             "graph_store": request.graph_store,
+            "replace_existing": request.replace_existing,
             "generate_inverse_relations": effective_generate_inverse,
             "nodes": result["nodes"],
             "embeddings": result["embeddings"],
@@ -954,6 +978,7 @@ async def create_preview(request: PreviewRequest):
              "node_count": result["node_count"],
              "triple_count": result["triple_count"],
              "graph_store": request.graph_store,
+             "replace_existing": request.replace_existing,
              "generate_inverse_relations": request.graph.generate_inverse_relations
         })
         
@@ -1032,6 +1057,7 @@ async def confirm_preview(
                         "kb_id": request.kb_id,
                         "doc_id": request.doc_id,
                         "graph_store": graph_store,
+                        "replace_existing": bool((metadata or {}).get("replace_existing")),
                         "generate_inverse_relations": generate_inverse,
                         "nodes": nodes,
                         "embeddings": embeddings, 
@@ -1123,6 +1149,9 @@ async def _save_preview_data(
         await send_pipeline_status(callback_url, job_id, doc_id, kb_id, "STORING",
                                    progress=jobs[job_id].get("progress"))
         
+        if cached.get("replace_existing"):
+            await _delete_doc_data(kb_id, doc_id, cached["graph_store"])
+
         # 1. Save to Milvus
         print(f"[Confirm] Saving {cached['node_count']} chunks to Milvus...")
         # [FIX] node_id 를 포함해야 Milvus chunk_id 가 그래프 reification 의 source_node_id 와
