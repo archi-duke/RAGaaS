@@ -13,6 +13,7 @@ RAGaaS 의 모든 LLM 챗 호출은 이 모듈의 achat()/chat() 한 경로로 �
   (임의 fallback 은 착오로 인한 잘못된 결과를 유발할 수 있음)
 """
 import asyncio
+import re
 import os
 import random
 import threading
@@ -129,6 +130,15 @@ def _truncate(s: str, n: int = 500) -> str:
     return s if len(s) <= n else s[:n] + "...(truncated)"
 
 
+def is_reasoning_model(model: Optional[str]) -> bool:
+    """OpenAI 추론 모델 여부 (gpt-5 이후 — chat 변형 제외, o1/o3/o4 계열)."""
+    m = (model or "").lower()
+    gpt = re.match(r"gpt-(\d+)", m)
+    if gpt and int(gpt.group(1)) >= 5:
+        return "chat" not in m
+    return m.startswith(("o1", "o3", "o4"))
+
+
 def _build_payload(
     cfg: dict,
     messages: List[Dict[str, str]],
@@ -148,8 +158,7 @@ def _build_payload(
     if not messages:
         raise LLMError("LLM 호출 messages 가 비어 있습니다.")
     payload: dict = {"model": resolved_model, "messages": messages}
-    m = resolved_model.lower()
-    if (m.startswith("gpt-5") and "chat" not in m) or m.startswith(("o1", "o3", "o4")):
+    if is_reasoning_model(resolved_model):
         # OpenAI 추론 모델: temperature 기본값만 허용, max_completion_tokens 사용 (backend llm.py 와 동일)
         if max_tokens is not None:
             payload["max_completion_tokens"] = max(max_tokens * 4, 4000)

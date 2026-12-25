@@ -6,7 +6,6 @@ from app.services.retrieval import retrieval_factory, reranking_service
 from typing import Any, List, Optional, Dict
 from pydantic import BaseModel, Field
 import asyncio
-import openai
 import os
 import time
 import json
@@ -448,15 +447,10 @@ async def chat_with_kb(
         st_resolved = await resolve_model_config(st_cfg or {})
         if st_resolved.get("api_key"):
             try:
-                st_kwargs = {"api_key": st_resolved["api_key"]}
-                if st_resolved.get("base_url"):
-                    st_kwargs["base_url"] = st_resolved["base_url"]
-                if st_resolved.get("extra_headers"):
-                    st_kwargs["default_headers"] = st_resolved["extra_headers"]
-                st_client = openai.OpenAI(**st_kwargs)
-                gate_kwargs = dict(
-                    model=st_resolved.get("model"),
-                    messages=[
+                from app.core.llm import achat, no_thinking_extra_body
+                raw = (await achat(
+                    st_resolved,
+                    [
                         {"role": "system", "content": (
                             "당신은 RAGaaS 지식베이스 어시스턴트의 '게이트' 분류기입니다.\n"
                             "사용자 입력이 (A) 지식베이스 문서에서 정보를 찾아야 답할 수 있는 질문인지, "
@@ -469,14 +463,10 @@ async def chat_with_kb(
                         )},
                         {"role": "user", "content": request.query},
                     ],
-                    temperature=0.0, max_tokens=400,
-                )
-                # 추론 모델(z.ai GLM 등)이 사고과정을 content 로 흘리지 않도록 thinking 비활성
-                if "glm" in str(st_resolved.get("model", "")).lower():
-                    gate_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
-                # 동기 클라이언트 — 스레드로 넘겨 이벤트 루프를 막지 않는다
-                gate_resp = await asyncio.to_thread(st_client.chat.completions.create, **gate_kwargs)
-                raw = (gate_resp.choices[0].message.content or "").strip()
+                    model=st_resolved.get("model"), temperature=0.0, max_tokens=400,
+                    # 추론 모델(z.ai GLM 등)이 사고과정을 content 로 흘리지 않도록 thinking 비활성
+                    extra_body=no_thinking_extra_body(st_resolved.get("model")),
+                )).strip()
                 # JSON 추출 (코드펜스/여분 텍스트 방어)
                 verdict = None
                 try:
