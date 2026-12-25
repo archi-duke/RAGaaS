@@ -21,6 +21,7 @@ async def list_catalog() -> List[Dict[str, Any]]:
     from app.models.knowledge_base import KnowledgeBase
     rows = await KnowledgeBase.find_all().to_list()
     return [{"kb_id": str(k.id), "name": k.name, "description": (k.description or "")[:500],
+             "allowed": None,        # 등록제 적용 전 — 판정하지 않음 (check_access 와 같은 뜻)
              "searchable": bool(sp.summarize(k.pipeline_config)["search_filters"]),
              "graph_queryable": (k.graph_backend or "") == "ontology",
              "graph_backend": k.graph_backend or "none"} for k in rows]
@@ -37,8 +38,37 @@ async def _get_kb(kb_id: str):
     from app.models.knowledge_base import KnowledgeBase
     kb = await KnowledgeBase.get(kb_id)
     if not kb:
-        raise HTTPException(status_code=404, detail="Knowledge Base not found")
+        raise error(404, "kb_not_found", "KB 를 찾을 수 없습니다.")
     return kb
+
+
+def error(status: int, code: str, message: str, **extra) -> HTTPException:
+    """앱 계약의 오류 모양: {"detail": {"code", "message", ...}} — 앱은 문구가 아니라 code 로 구분한다."""
+    return HTTPException(status_code=status, detail={"code": code, "message": message, **extra})
+
+
+async def list_documents(kb_id: str) -> List[Dict[str, Any]]:
+    """문서 필터에 쓸 이름 목록. 처리 설정·파일 경로는 싣지 않는다."""
+    from app.models.document import Document
+    await _get_kb(kb_id)
+    rows = await Document.find({"kb_id": kb_id}).sort("filename").to_list()
+    return [{"doc_id": str(d.id), "document": d.filename, "status": d.status,
+             "updated_at": d.updated_at.replace(tzinfo=None).isoformat(timespec="seconds") + "Z"} for d in rows]
+
+
+async def get_chunk(kb_id: str, chunk_id: str) -> Dict[str, Any]:
+    """근거 원문. 그 KB 의 컬렉션만 보므로 다른 KB 의 chunk_id 는 없는 것으로 나온다."""
+    from app.services.agent_query import catalog
+    await _get_kb(kb_id)
+    _, off = await sp.guard(kb_id, "search")
+    if off:
+        raise error(409, "search_disabled", off["reason"])
+    rows = (await catalog.get_chunks(kb_id, [chunk_id], max_chars=8000))["chunks"]
+    if not rows:
+        raise error(404, "chunk_not_found", "이 KB 에 그 청크가 없습니다.")
+    r = rows[0]
+    return {"chunk_id": r["id"], "document": r["doc"], "section": r["section"], "text": r["text"],
+            "truncated": r["truncated"]}
 
 
 async def _doc_names(doc_ids: List[str]) -> Dict[str, str]:

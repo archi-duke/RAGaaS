@@ -4,7 +4,7 @@ Agent 는 MCP(/api/mcp)를 쓴다. 두 길 모두 app.services.app_search 를 �
 """
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services import app_search as svc
@@ -49,8 +49,16 @@ class CatalogItem(BaseModel):
     kb_id: str
     name: str
     description: str
+    allowed: Optional[bool] = Field(None, description="볼 수 있는가. null 은 '허용' 이 아니라 아직 판정하지 않음")
     searchable: bool
     graph_queryable: bool
+
+
+class DocumentItem(BaseModel):
+    doc_id: str
+    document: str
+    status: str
+    updated_at: str
 
 
 class ChunkResponse(BaseModel):
@@ -76,21 +84,16 @@ async def search(kb_id: str, req: SearchRequest):
     out = await svc.run_search(kb_id, req.query, top_k=req.top_k, answer=req.answer,
                                documents=(req.filters.documents if req.filters else None))
     if out["status"] == "error":       # 근거 0건을 '결과 없음' 으로 오해하지 않게 오류로 알린다
-        raise HTTPException(status_code=503, detail={"message": "검색을 끝내지 못했습니다.", "errors": out["errors"],
-                                                     "request_id": out["request_id"]})
+        raise svc.error(503, "search_failed", "검색을 끝내지 못했습니다.", errors=out["errors"],
+                        request_id=out["request_id"])
     return {**out, "skipped": (out.get("applied_policy") or {}).get("skipped") or []}
+
+
+@router.get("/knowledge-bases/{kb_id}/documents", response_model=List[DocumentItem])
+async def documents(kb_id: str):
+    return await svc.list_documents(kb_id)
 
 
 @router.get("/knowledge-bases/{kb_id}/chunks/{chunk_id}", response_model=ChunkResponse)
 async def chunk(kb_id: str, chunk_id: str):
-    from app.services.agent_query import catalog as cat
-    from app.services.retrieval import search_policy as sp
-    _, off = await sp.guard(kb_id, "search")
-    if off:
-        raise HTTPException(status_code=409, detail=off["reason"])
-    rows = (await cat.get_chunks(kb_id, [chunk_id], max_chars=8000))["chunks"]
-    if not rows:
-        raise HTTPException(status_code=404, detail="Chunk not found")
-    r = rows[0]
-    return {"chunk_id": r["id"], "document": r["doc"], "section": r["section"], "text": r["text"],
-            "truncated": r["truncated"]}
+    return await svc.get_chunk(kb_id, chunk_id)

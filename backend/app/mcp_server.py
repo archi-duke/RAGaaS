@@ -43,6 +43,8 @@ mcp = MCPServer(name="ragaas", title="RAGaaS 지식 그래프", version="0.1.0",
 
 def _err(e: Exception) -> Dict[str, Any]:
     if isinstance(e, HTTPException):
+        if isinstance(e.detail, dict):       # app_search 의 오류: {"code", "message", ...}
+            return {"status": "error", **e.detail}
         return {"status": "error", "code": e.status_code, "message": str(e.detail)}
     return {"status": "error", "message": str(e)[:500]}
 
@@ -53,7 +55,7 @@ async def list_kbs() -> Dict[str, Any]:
     try:
         return {"kbs": [{"kb_id": k["kb_id"], "name": k["name"], "description": k["description"],
                          "graph_backend": k["graph_backend"],
-                         "queryable": k["graph_queryable"], "searchable": k["searchable"]}
+                         "queryable": k["graph_queryable"], "searchable": k["searchable"], "allowed": k["allowed"]}
                         for k in await list_catalog()]}
     except Exception as e:
         return _err(e)

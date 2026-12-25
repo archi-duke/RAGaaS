@@ -86,9 +86,41 @@ def test_status_disabled_error_partial(env):
     assert env.client.post(URL, json={"query": "q"}).json()["status"] == "disabled"
     env.resp = {"infra_errors": [{"service": "milvus", "kind": "timeout", "message": "Milvus 응답 없음"}]}
     r = env.client.post(URL, json={"query": "q"})
-    assert r.status_code == 503 and r.json()["detail"]["errors"] == ["Milvus 응답 없음"]
+    assert r.status_code == 503 and r.json()["detail"]["errors"] == ["Milvus 응답 없음"] and r.json()["detail"]["code"] == "search_failed"
     env.resp["chunks"] = [chunk(1)]
     assert env.client.post(URL, json={"query": "q"}).json()["status"] == "partial"
+
+
+def test_chunk_of_other_kb_is_404(env, monkeypatch):
+    from app.core import milvus
+    from app.services.agent_query import catalog
+
+    class Collection:
+        def __init__(self, ids):
+            self.ids = ids
+
+        def load(self):
+            pass
+
+        def query(self, expr, **_):
+            return [{"chunk_id": i, "content": "원문", "metadata": {}, "doc_id": None} for i in self.ids if f'"{i}"' in expr]
+
+    async def ok(*_):
+        return {}, None
+
+    monkeypatch.setattr(milvus, "create_collection", lambda kb: Collection({"kb": ["mine"], "other": ["theirs"]}[kb]))
+    monkeypatch.setattr(catalog, "_kb", ok)
+    monkeypatch.setattr(sp, "guard", ok)
+    assert env.client.get(URL + "/chunks/mine").json()["text"] == "원문"
+    r = env.client.get(URL + "/chunks/theirs")
+    assert (r.status_code, r.json()["detail"]["code"]) == (404, "chunk_not_found")
+    assert env.client.get("/knowledge-bases/other/chunks/theirs").status_code == 200
+
+    async def off(*_):
+        return {}, {"reason": "검색 필터 없음"}
+    monkeypatch.setattr(sp, "guard", off)
+    r = env.client.get(URL + "/chunks/mine")
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "search_disabled")
 
 
 def test_pipeline_for_documents():
