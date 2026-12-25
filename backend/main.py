@@ -82,6 +82,10 @@ app.include_router(agent_query.router, prefix="/api/v2/knowledge-bases", tags=["
 
 # 앱용 검색 — 작고 안정된 계약 (docs/design/agent/design-app-search-api.md)
 from app.api import app_search
+# 화면이 쓰는 문서 처리 기능 중계 — KB 접근 확인을 지난 뒤 서비스 토큰으로 부른다
+from app.api import ingest_relay
+app.include_router(ingest_relay.router, prefix="/api/v2/knowledge-bases", tags=["Ingest"], dependencies=KB_GUARD)
+
 app.include_router(app_search.router, prefix="/api/v2/search", tags=["App Search"], dependencies=KB_GUARD)
 
 # MCP 서버 (Streamable HTTP, /api/mcp → 게이트웨이 /ragaas/api/mcp) — docs/design/agent/design-mcp-agent-query.md §5
@@ -96,7 +100,18 @@ app.include_router(providers.router, prefix="/api/v2", tags=["providers"])
 
 @app.websocket("/api/v2/ws/{kb_id}")
 async def websocket_endpoint(websocket: WebSocket, kb_id: str):
-    await manager.connect(websocket, kb_id)
+    from app.core.platform_auth import authenticate_ws
+    from app.services import kb_access as ka
+    try:
+        caller = await authenticate_ws(websocket)
+        if caller is None:
+            return
+        if not await ka.can_read(kb_id, caller):
+            await websocket.close(code=4403)
+            return
+    except WebSocketDisconnect:
+        return
+    manager.register(websocket, kb_id, caller)
     try:
         while True:
             # Keep connection alive and wait for messages (if any from client)

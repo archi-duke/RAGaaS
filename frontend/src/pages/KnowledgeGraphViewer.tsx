@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
 import config from '../platform/config';
+import { authFetch } from '../platform/auth';
 
 interface GraphNode {
     id: string;
@@ -171,7 +172,7 @@ const GraphViewer: React.FC = () => {
 
                 if (!backend) {
                     try {
-                        const kbResp = await fetch(`${config.RAGAAS_API}knowledge-bases/${kbId}`);
+                        const kbResp = await authFetch(`${config.RAGAAS_API}knowledge-bases/${kbId}`);
                         if (kbResp.ok) {
                             const kbData = await kbResp.json();
                             if (kbData.graph_backend) {
@@ -190,10 +191,10 @@ const GraphViewer: React.FC = () => {
                 // Use mode directly as isSchemaMode state might not be updated yet
                 if (mode === 'schema') {
                     // Fetch schema data
-                    response = await fetch(`${config.RAGAAS_API}graph/schema?kb_id=${kbId}&backend=${resolvedBackend}`);
+                    response = await authFetch(`${config.RAGAAS_API}graph/schema?kb_id=${kbId}&backend=${resolvedBackend}`);
                 } else {
                     // Fetch entity expansion data
-                    response = await fetch(`${config.RAGAAS_API}graph/expand?kb_id=${kbId}&entity=${encodeURIComponent(entity || '')}&backend=${resolvedBackend}`);
+                    response = await authFetch(`${config.RAGAAS_API}graph/expand?kb_id=${kbId}&entity=${encodeURIComponent(entity || '')}&backend=${resolvedBackend}`);
                 }
 
                 if (!response.ok) {
@@ -404,7 +405,7 @@ const GraphViewer: React.FC = () => {
                 apiUrl = `${apiBase}graph/expand?kb_id=${kbId}&entity=${encodeURIComponent(node.label)}&backend=${backendType}`;
             }
 
-            const response = await fetch(apiUrl);
+            const response = await authFetch(apiUrl);
 
             if (!response.ok) {
                 const text = await response.text();

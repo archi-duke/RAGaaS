@@ -10,18 +10,12 @@
        constant-time 비교로 env SERVICE_TOKEN 과 일치?
          일치   → user_id = X-User-Id 헤더 (act-as). introspect 생략. 통과
          불일치 → 401  (SERVICE_TOKEN 미설정이면 항상 거부 — 열리는 폴백 금지)
-  4. env USE_SSO == "true":
-       Authorization: Bearer <token> → introspect (사내 SSO 로 나가는 outbound 검증)
-         성공 → user_id = loginid / 실패 → 401
+  4. USE_SSO=true 또는 KB_ACCESS_MODE=enforce → 401. 화면은 backend 의 중계 API 를 쓴다
   5. (dev 폴백): X-User-Id → X-Dev-User → env DEV_USER
-
-주의: Starlette HTTP 미들웨어는 WebSocket 을 가로채지 않는다 — /api/v2/ws 는 이 미들웨어의
-보호 범위 밖이다 (셸/게이트웨이 경유 전제. WS 자체 인증은 후속 과제).
 """
 import hmac
 import os
 
-import httpx
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -34,42 +28,11 @@ PUBLIC_PATHS = (
     "/health",
 )
 
-_introspect_client: httpx.AsyncClient | None = None
-
-
-def _client() -> httpx.AsyncClient:
-    global _introspect_client
-    if _introspect_client is None:
-        verify = os.getenv("SSO_INSECURE_TLS", "false").lower() != "true"
-        _introspect_client = httpx.AsyncClient(verify=verify, timeout=3.0)
-    return _introspect_client
-
 
 def _is_public(path: str) -> bool:
     if path == "/":
         return True
-    return any(p != "/" and (path == p or path.startswith(p + "/")) for p in PUBLIC_PATHS) \
-        or path.endswith("/health")
-
-
-async def introspect(token: str) -> str | None:
-    """사내 SSO 로 나가는 토큰 검증 (계약 05 §2). 성공 시 loginid, 실패 시 None."""
-    base = os.environ.get("SSO_INTROSPECT_URL", "").rstrip("/")
-    if not base:
-        return None
-    try:
-        r = await _client().get(f"{base}/Account/introspect", params={"token": token})
-    except httpx.HTTPError:
-        return None
-    if r.status_code != 200:
-        return None
-    try:
-        d = r.json()
-    except ValueError:
-        return None
-    if not d.get("loginid") or d.get("active") == "false":
-        return None
-    return d["loginid"]
+    return any(p != "/" and (path == p or path.startswith(p + "/")) for p in PUBLIC_PATHS)
 
 
 async def platform_auth_middleware(request: Request, call_next):
@@ -92,15 +55,10 @@ async def platform_auth_middleware(request: Request, call_next):
             return await call_next(request)
         return JSONResponse(status_code=401, content={"detail": "invalid service token"})
 
-    # 4. SSO 모드 — Bearer + introspect
-    if os.getenv("USE_SSO", "false").lower() == "true":
-        auth = headers.get("Authorization", "")
-        token = auth[7:] if auth.startswith("Bearer ") else ""
-        loginid = await introspect(token) if token else None
-        if not loginid:
-            return JSONResponse(status_code=401, content={"detail": "unauthorized"})
-        request.state.user_id = loginid
-        return await call_next(request)
+    # 4. 신원 확인을 켜면 backend 의 서비스 토큰만 받는다 — 이 서비스에는 KB 접근 확인이 없다
+    if os.getenv("USE_SSO", "false").lower() == "true" or \
+            os.getenv("KB_ACCESS_MODE", "report").strip().lower() not in ("report", "off"):
+        return JSONResponse(status_code=401, content={"detail": "service token required"})
 
     # 5. dev 폴백
     request.state.user_id = (

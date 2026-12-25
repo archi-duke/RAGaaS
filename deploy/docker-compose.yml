@@ -54,6 +54,14 @@ services:
       # KB 접근 등록제 (docs/design/agent/design-kb-access.md): report | enforce | off
       - KB_ACCESS_MODE=${KB_ACCESS_MODE:-report}
       - RAGAAS_ADMINS=${RAGAAS_ADMINS:-}
+      # 신원 확인 (docs/design/agent/design-verified-identity.md)
+      - USE_SSO=${USE_SSO:-false}
+      - SSO_INTROSPECT_URL=${SSO_INTROSPECT_URL:-}
+      - SSO_INSECURE_TLS=${SSO_INSECURE_TLS:-false}
+      - SERVICE_TOKEN=${SERVICE_TOKEN:-}
+      - SERVICE_TOKENS=${SERVICE_TOKENS:-}
+      - AGENT_GATEWAYS=${AGENT_GATEWAYS:-agentd}
+      - SERVICE_RATE_PER_MIN=${SERVICE_RATE_PER_MIN:-0}
     volumes:
       - ../data/uploads:/data/uploads
       - backend-data:/app/data
@@ -78,6 +86,10 @@ services:
       - FUSEKI_URL=${FUSEKI_URL:?required}
       - SHARED_STORAGE_PATH=/data/uploads
       - MAIN_BACKEND_URL=http://backend:8000
+      # backend 와 같은 값이어야 한다 (신원 확인을 켜면 서비스 토큰만 받는다)
+      - USE_SSO=${USE_SSO:-false}
+      - KB_ACCESS_MODE=${KB_ACCESS_MODE:-report}
+      - SERVICE_TOKEN=${SERVICE_TOKEN:-}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
     volumes:
       - ../data/uploads:/data/uploads

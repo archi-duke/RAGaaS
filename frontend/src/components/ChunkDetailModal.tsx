@@ -215,12 +215,16 @@ export default function ChunkDetailModal({ isOpen, onClose, chunk, title = 'Chun
     };
 
     const handleExtract = async () => {
+        if (!kbId) {
+            setMessageDialog({ isOpen: true, title: 'Error', message: 'Knowledge Base ID is missing.', type: 'error' });
+            return;
+        }
         setIsExtracting(true);
         // Use selected text if available, otherwise full content
         const textToExtract = selectionText || chunk.content;
 
         try {
-            const res = await extractionApi.extractChunk({
+            const res = await extractionApi.extractChunk(kbId, {
                 chunk_text: textToExtract,
                 extractor_type: graphParams.extractor_type,
                 max_paths_per_chunk: graphParams.max_paths_per_chunk,
