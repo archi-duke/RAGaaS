@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard';
 import KnowledgeBaseDetail from './pages/KnowledgeBaseDetail';
 import GraphViewer from './pages/KnowledgeGraphViewer';
 import Settings from './pages/Settings';
+import RequestAccess from './pages/RequestAccess';
 import InfraNotice from './components/InfraNotice';
 
 // 셸(NETRIX platform-app)이 MF remote 마운트 시 주입하는 props (계약: PLATFORM-MF-CONTRACT.md §1).
@@ -64,6 +65,7 @@ function App(props: ShellProps) {
         <Route path="/kb/:id" element={<KnowledgeBaseDetail />} />
         <Route path="/graph-viewer" element={<GraphViewer />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/request-access/:id" element={<RequestAccess />} />
       </Routes>
     </Router>
   );

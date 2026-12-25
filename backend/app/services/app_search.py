@@ -1,7 +1,7 @@
 """앱용 검색 (REST /api/v2/search, MCP list_kbs·search·check_access 가 함께 쓰는 서비스 함수).
 
 설계: docs/design/agent/design-app-search-api.md
-KB 접근 권한 확인(등록제)은 이 모듈에 넣는다 — REST 와 MCP 가 같은 판정을 지나게.
+KB 접근 확인은 REST 라우터 의존성과 MCP 도구가 kb_access.require_kb 로 먼저 한다.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
+from app.services import kb_access
 from app.services.retrieval import search_policy as sp
 
 MAX_TOP_K = 20
@@ -20,18 +21,17 @@ async def list_catalog() -> List[Dict[str, Any]]:
     """KB 카탈로그. 이름·설명과 쓸 수 있는 검색만 — 내부 설정(모델·파이프라인)은 싣지 않는다."""
     from app.models.knowledge_base import KnowledgeBase
     rows = await KnowledgeBase.find_all().to_list()
+    seen = {k.id: await kb_access.visibility(str(k.id)) for k in rows}
     return [{"kb_id": str(k.id), "name": k.name, "description": (k.description or "")[:500],
-             "allowed": None,        # 등록제 적용 전 — 판정하지 않음 (check_access 와 같은 뜻)
+             "allowed": seen[k.id][1],       # null = 등록제 적용 전이라 판정하지 않음
              "searchable": bool(sp.summarize(k.pipeline_config)["search_filters"]),
              "graph_queryable": (k.graph_backend or "") == "ontology",
-             "graph_backend": k.graph_backend or "none"} for k in rows]
+             "graph_backend": k.graph_backend or "none"} for k in rows if seen[k.id][0]]
 
 
 async def check_access(kb_id: str) -> Dict[str, Any]:
-    """이 KB 를 볼 수 있는가. 등록제가 적용되기 전이라 판정하지 않는다 (allowed=null)."""
-    await _get_kb(kb_id)
-    return {"kb_id": kb_id, "enforced": False, "allowed": None,
-            "message": "KB 접근 등록제가 아직 적용되지 않았습니다. 지금은 모든 요청이 조회할 수 있습니다."}
+    """이 KB 를 볼 수 있는가와 신청 방법 (내용 없음)."""
+    return await kb_access.describe(kb_id)
 
 
 async def _get_kb(kb_id: str):

@@ -59,17 +59,18 @@
 
 ```json
 {"detail": {"code": "kb_forbidden", "message": "이 KB 를 볼 권한이 없습니다.",
-            "request": {"how": "KB 화면의 접근 신청", "url": "/ragaas/…"}}}
+            "reasons": ["user_not_registered"],
+            "request": {"how": "접근 신청 화면에서 …", "url": "/ragaas/request-access/{kb_id}"}}}
 ```
 
 `request.url` 은 게이트웨이 기준 경로다. `access` 응답도 `allowed: false` 일 때 같은 `request` 를 준다. MCP 도구는 같은 값을 `{"status": "error", "code": "kb_forbidden", …}` 로 준다.
 
-## 5. 접근 권한과 KB 공개 (다음 단계)
+## 5. 접근 권한과 KB 공개
 
-판정 규칙은 agent-platform `docs/design/zeroone-agent.md` 5.6 을 따른다. 판정은 `app_search.py` 에 넣어 REST 와 MCP 가 함께 지난다.
+판정과 등록은 `design-kb-access.md`. REST 와 MCP 가 같은 판정을 지난다.
 
-- 지금은 등록제 적용 전이다. `access` 는 `enforced: false, allowed: null`, 카탈로그도 `allowed: null` 이다. **`null` 은 허용이 아니라 "아직 판정하지 않음"** 이다.
-- KB 설정 "목록에 보임(`discoverable`, 기본 true)" 을 3단계에 둔다. 끄면 권한 없는 사람의 카탈로그에서 빠지고 모든 경로가 404 가 된다.
+- 적용 전에는 `access` 가 `enforced: false, allowed: null` 이고 카탈로그도 `allowed: null` 이다. **`null` 은 허용이 아니라 "아직 판정하지 않음"** 이다. 이때 `would_allow` 와 `reasons` 는 적용되면 나올 판정과 이유다.
+- "목록에 보임" 을 끈 KB 는 권한 없는 사람의 카탈로그에서 빠지고 모든 경로가 404 가 된다.
 
 ## 6. 신원 헤더
 
