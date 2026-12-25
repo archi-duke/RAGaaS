@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { kbApi, docApi } from '../services/api';
 import { ArrowLeft, HelpCircle } from 'lucide-react';
 import clsx from 'clsx';
@@ -16,11 +16,12 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
 import GraphDataTable from '../components/GraphDataTable';
 import AccessPanel from '../components/AccessPanel';
-import { wsBase } from '../platform/config';
+import { openKbSocket } from '../services/kbSocket';
 
 
 export default function KnowledgeBaseDetail() {
     const { id } = useParams<{ id: string }>();
+    const navigate = useNavigate();
     const [kb, setKb] = useState<any>(null);
     const [activeTab, setActiveTab] = useState('documents');
     const [documents, setDocuments] = useState<any[]>([]);
@@ -146,10 +147,7 @@ export default function KnowledgeBaseDetail() {
         // Assuming production/docker uses Nginx/proxy on same port.
         // 런타임 config(REACT_APP_RAGAAS_API)에서 유도 — dev 는 vite 프록시(ws:true),
         // 배포는 nginx/게이트웨이가 WS 업그레이드를 프록시한다 (/api/v2/ws/{kb})
-        const wsUrl = `${wsBase()}/ws/${id}`;
-
-        console.log(`[WebSocket] Connecting to: ${wsUrl}`);
-        const ws = new WebSocket(wsUrl);
+        const ws = openKbSocket(id);
 
         ws.onopen = () => {
             console.log('Connected to WebSocket');
@@ -485,6 +483,10 @@ export default function KnowledgeBaseDetail() {
             }
         } catch (error: any) {
             console.error('Failed to load KB:', error);
+            if (error.response?.data?.code === 'kb_forbidden') {
+                navigate(`/request-access/${id}`, { replace: true });
+                return;
+            }
             setError(error.response?.status === 404 ? 'Knowledge Base not found.' : 'Failed to load Knowledge Base.');
         } finally {
             // setIsLoading(false); // If we had a global isLoading for KB

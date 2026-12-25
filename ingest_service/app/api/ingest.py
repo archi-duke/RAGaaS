@@ -1331,7 +1331,7 @@ async def extract_from_chunk(request: ChunkExtractRequest):
             nodes=[temp_node],
             extractor_type=extractor_type,
             config=graph_config,
-            examples=request.extraction_examples_yaml,
+            extraction_examples_yaml=request.extraction_examples_yaml,
             custom_prompt=request.custom_prompt
         )
         

@@ -1,22 +1,22 @@
 import axios, { type AxiosInstance } from 'axios';
 import config from '../platform/config';
-import { getToken, getUser, requireLogin } from '../platform/auth';
+import { authFetch, authHeaders, requireLogin } from '../platform/auth';
 
 // 플랫폼 인증 소비 — axios 인터셉터 패턴 (계약 02 §3).
 // SSO 모드: Bearer 자동 부착 / dev 모드: X-User-Id 폴백 / 401 → 셸 재로그인 위임.
 function withPlatformAuth(instance: AxiosInstance): AxiosInstance {
     instance.interceptors.request.use((cfg) => {
-        const token = getToken();
-        if (token) {
-            cfg.headers.Authorization = `Bearer ${token}`;
-        } else {
-            const user = getUser();
-            if (user) cfg.headers['X-User-Id'] = user.loginid;
-        }
+        Object.entries(authHeaders()).forEach(([k, v]) => cfg.headers.set(k, v));
         return cfg;
     });
     instance.interceptors.response.use(undefined, (err) => {
         if (err.response?.status === 401) requireLogin();
+        // 오류 본문이 {code, message} 면 화면 코드가 그대로 보여 줄 수 있게 문구로 펴고 code 는 따로 둔다
+        const body = err.response?.data;
+        if (body?.detail?.message) {
+            body.code = body.detail.code;
+            body.detail = body.detail.message;
+        }
         // 인프라 응답 없음(503 + infra) → 화면 상단 알림 (목록·상세 등 모든 요청 공통)
         const infraMsg = err.response?.data?.infra?.message;
         if (infraMsg) window.dispatchEvent(new CustomEvent('ragaas:infra', { detail: infraMsg }));
@@ -315,18 +315,10 @@ export const retrievalApi = {
             onToken?: (t: string) => void;
         },
     ): Promise<any> => {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
-        const token = getToken();
-        if (token) headers.Authorization = `Bearer ${token}`;
-        else {
-            const user = getUser();
-            if (user) headers['X-User-Id'] = user.loginid;
-        }
         const base = String(config.RAGAAS_API || '').replace(/\/?$/, '/');
-        const res = await fetch(`${base}knowledge-bases/${kbId}/chat/stream`, {
-            method: 'POST', headers, body: JSON.stringify(data),
+        const res = await authFetch(`${base}knowledge-bases/${kbId}/chat/stream`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(data),
         });
-        if (res.status === 401) requireLogin();
         if (!res.ok || !res.body) throw new Error(`stream HTTP ${res.status}`);
         const reader = res.body.getReader();
         const dec = new TextDecoder();
@@ -362,48 +354,10 @@ export const retrievalApi = {
         api.put('knowledge-bases/settings/chat-prompt', { content }),
 };
 
-// Ingest Service API - proxied via nginx (/ingest-api/) or vite dev proxy
-const ingestApi = withPlatformAuth(axios.create({
-    baseURL: config.RAGAAS_INGEST_API,
-    timeout: 0,
-    headers: {
-        'Content-Type': 'application/json',
-    },
-}));
-
+// 문서 처리 기능 — backend 가 KB 접근을 확인한 뒤 문서 처리 서비스로 넘긴다
 export const extractionApi = {
-    preview: (data: {
-        kb_id: string;
-        doc_id: string;
-        file_path: string;
-        chunking?: any;
-        graph?: any;
-        graph_store?: string;
-        enable_text_cleaning?: boolean;
-        enable_subject_restoration?: boolean;
-        enable_entity_normalization?: boolean;
-        normalization_algorithm?: string;
-        normalization_threshold?: number;
-        enable_normalization_confirmation?: boolean;
-        extraction_examples_yaml?: string;
-        custom_prompt?: string;
-        entity_dictionary?: any;
-        callback_url?: string;
-    }) => ingestApi.post('/preview', data),
-
-    confirm: (previewId: string, data?: {
-        enable_inference?: boolean;
-        callback_url?: string;
-        kb_id?: string;
-        doc_id?: string;
-    }) => ingestApi.post(`/confirm/${previewId}`, data || {}),
-
-    discard: (previewId: string) => ingestApi.delete(`/preview/${previewId}`),
-
-    getJobStatus: (jobId: string) => ingestApi.get(`/jobs/${jobId}`),
-
     // Extract triples from a single chunk (for testing extraction settings)
-    extractChunk: (data: {
+    extractChunk: (kbId: string, data: {
         chunk_text: string;
         extractor_type?: string;
         max_paths_per_chunk?: number;
@@ -414,15 +368,17 @@ export const extractionApi = {
         enable_subject_restoration?: boolean;
         extraction_examples_yaml?: string;
         custom_prompt?: string;
-    }) => ingestApi.post('/extract-chunk', data),
+    }) => api.post(`knowledge-bases/${kbId}/ingest/extract-chunk`, data),
 
     // Save selected triples from chunk extraction to the triple store
     saveChunkTriples: (data: {
         kb_id: string;
         chunk_id: string;
         triples: any[];
-    }) => ingestApi.post('/save-chunk-triples', data),
-
+    }) => {
+        const { kb_id, ...body } = data;
+        return api.post(`knowledge-bases/${kb_id}/ingest/save-chunk-triples`, body);
+    },
 };
 
 

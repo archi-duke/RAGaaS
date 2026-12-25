@@ -181,6 +181,7 @@ def test_http_routes_are_guarded(env, monkeypatch):
     from fastapi.testclient import TestClient
     import main
     monkeypatch.setenv("KB_ACCESS_MODE", "enforce")
+    monkeypatch.setenv("SERVICE_TOKEN", "t")
     client = TestClient(main.app, raise_server_exceptions=False)
     seen = 0
     for path, ops in main.app.openapi()["paths"].items():
@@ -192,7 +193,7 @@ def test_http_routes_are_guarded(env, monkeypatch):
             for name, loc in where.items():
                 url = url.replace("{%s}" % name, "x")
             r = client.request(method, url, params={"kb_id": "x"} if where["kb_id"] == "query" else None,
-                               headers={"X-User-Id": "nobody"})
+                               headers={"X-Service-Token": "t", "X-User-Id": "nobody"})
             assert r.status_code == 403, (method, path, r.status_code)
             seen += 1
     assert seen > 80

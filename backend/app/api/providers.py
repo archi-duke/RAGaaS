@@ -10,7 +10,7 @@ from typing import List, Optional, Tuple, Union
 from datetime import datetime
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.models.provider import (
@@ -21,6 +21,7 @@ from app.models.provider import (
     BuiltinProviderKeyUpdate,
 )
 from app.core.encryption import encrypt, decrypt
+from app.core.platform_auth import operator_only
 from app.core.secret_mask import has_masked, mask_headers, same_origin, unmask_headers
 
 logger = logging.getLogger(__name__)
@@ -180,7 +181,7 @@ async def list_providers(model_type: Optional[str] = None):
 
 # ── PUT /api/providers/builtin/{provider_id}/key ───────────────────────────────
 
-@router.put("/builtin/{provider_id}/key")
+@router.put("/builtin/{provider_id}/key", dependencies=[Depends(operator_only)])
 async def update_builtin_provider_key(provider_id: str, payload: BuiltinProviderKeyUpdate):
     """Built-in 프로바이더 API Key 등록/수정. 암호화해 저장."""
     if provider_id not in BUILTIN_IDS:
@@ -224,7 +225,7 @@ class FetchModelsRequest(BaseModel):
     extra_headers: Optional[dict] = None  # for direct call (base_url + api_key)
 
 
-@router.post("/fetch-models")
+@router.post("/fetch-models", dependencies=[Depends(operator_only)])
 async def fetch_provider_models(payload: FetchModelsRequest):
     """
     프로바이더 API로 모델 목록 조회.
@@ -359,7 +360,7 @@ def _has_stored_key(provider: CustomProvider) -> bool:
         return True
 
 
-@router.post("/custom", response_model=CustomProviderResponse, status_code=201)
+@router.post("/custom", response_model=CustomProviderResponse, status_code=201, dependencies=[Depends(operator_only)])
 async def create_custom_provider(payload: CustomProviderCreate):
     if payload.embedding_request_format != "minimal" and not payload.api_key.strip():
         raise HTTPException(status_code=422, detail="api_key is required")
@@ -395,7 +396,7 @@ async def create_custom_provider(payload: CustomProviderCreate):
     )
 
 
-@router.put("/custom/{provider_id}", response_model=CustomProviderResponse)
+@router.put("/custom/{provider_id}", response_model=CustomProviderResponse, dependencies=[Depends(operator_only)])
 async def update_custom_provider(provider_id: str, payload: CustomProviderCreate):
     provider = await CustomProvider.find_one(CustomProvider.provider_id == provider_id)
     if not provider:
@@ -431,7 +432,7 @@ async def update_custom_provider(provider_id: str, payload: CustomProviderCreate
     )
 
 
-@router.delete("/custom/{provider_id}", status_code=204)
+@router.delete("/custom/{provider_id}", status_code=204, dependencies=[Depends(operator_only)])
 async def delete_custom_provider(provider_id: str):
     provider = await CustomProvider.find_one(CustomProvider.provider_id == provider_id)
     if not provider:

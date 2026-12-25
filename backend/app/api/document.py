@@ -8,6 +8,7 @@ import json
 import re
 import yaml
 
+from app.core.platform_auth import internal_only
 from app.models.document import Document as DocModel, DocumentStatus
 from app.models.knowledge_base import KnowledgeBase as KBModel
 from app.schemas import Document
@@ -973,7 +974,7 @@ async def resolve_alignment(kb_id: str, doc_id: str, body: AlignmentResolveReque
         raise HTTPException(status_code=400, detail="No pending alignment review")
 
     callback_base = os.getenv("CALLBACK_BASE_URL", "http://127.0.0.1:8000")
-    callback_url = f"{callback_base.rstrip('/')}/api/knowledge-bases/ingest/callback"
+    callback_url = f"{callback_base.rstrip('/')}/api/v2/knowledge-bases/ingest/callback"
 
     from app.services.ingestion.ingest_client import ingest_client
     confirm_resp = await ingest_client.confirm_preview(
@@ -1000,7 +1001,7 @@ class IngestCallback(BaseModel):
     error: Optional[str] = None
     progress: Optional[int] = None
 
-@router.post("/ingest/callback")
+@router.post("/ingest/callback", dependencies=[Depends(internal_only)])
 async def ingest_callback(payload: IngestCallback):
     doc = await DocModel.find_one(DocModel.id == payload.doc_id, DocModel.kb_id == payload.kb_id)
     if not doc:

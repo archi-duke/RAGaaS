@@ -195,6 +195,14 @@ async def require_kb(kb_id: str, action: str = "read") -> None:
     raise forbidden(kb_id, d.reasons) if can_see else not_found()
 
 
+async def can_read(kb_id: str, c: cl.Caller) -> bool:
+    """실시간 알림용: 지금 이 사람이 받아도 되는가. 막는 모드가 아니면 항상 True."""
+    if mode() != "enforce":
+        return True
+    policy = await load_policy(kb_id)
+    return policy is not None and judge(policy, c, "read").allowed
+
+
 async def _report(kb_id: str, c: cl.Caller, action: str) -> None:
     try:
         policy = await load_policy(kb_id)

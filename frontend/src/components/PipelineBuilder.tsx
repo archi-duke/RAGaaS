@@ -4,6 +4,7 @@ import { Plus, X, ChevronLeft, ChevronRight, GripVertical, Download, Check } fro
 import ModelSelector, { DEFAULT_LLM_CONFIG, DEFAULT_EMBEDDING_CONFIG, type ModelConfig } from './ModelSelector';
 import { useModelSettings } from '../hooks/useModelSettings';
 import config from '../platform/config';
+import { authFetch } from '../platform/auth';
 
 // Stage type definitions
 export type StageType = 'smalltalk' | 'agentic' | 'ann' | 'bm25' | 'brute_force' | 'graph' | 'rerank' | 'ner_filter' | 'answer_check';
@@ -235,9 +236,9 @@ export default function PipelineBuilder({
     const api = `${config.RAGAAS_API}knowledge-bases/${kbId}/pipeline`;
 
     const pvFetch = async (path: string, init?: RequestInit) => {
-        const r = await fetch(`${api}${path}`, init);
+        const r = await authFetch(`${api}${path}`, init);
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(d.detail || `요청 실패 (${r.status})`);
+        if (!r.ok) throw new Error(d.detail?.message || d.detail || `요청 실패 (${r.status})`);
         return d;
     };
 
@@ -259,7 +260,7 @@ export default function PipelineBuilder({
     useEffect(() => {
         const loadPipeline = async () => {
             try {
-                const response = await fetch(api);
+                const response = await authFetch(api);
                 if (response.ok) {
                     const d = await response.json();
                     const live = d.live?.config?.stages ?? d.stages ?? [];
@@ -403,7 +404,7 @@ export default function PipelineBuilder({
         setIsLoadingPrompt(true);
         setPromptError('');
         try {
-            const response = await fetch(`${config.RAGAAS_API}knowledge-bases/settings/rerank-prompt`);
+            const response = await authFetch(`${config.RAGAAS_API}knowledge-bases/settings/rerank-prompt`);
             if (!response.ok) throw new Error('Failed to load global prompt');
             const data = await response.json();
             setTempPrompt(data.content);
@@ -421,7 +422,7 @@ export default function PipelineBuilder({
             const backendType = graphBackend === 'neo4j'
                 ? 'neo4j'
                 : (isOntologyPromoted ? 'ontology_plus' : 'ontology_minus');
-            const response = await fetch(`${config.RAGAAS_API}knowledge-bases/query-prompt/content?type=${backendType}`);
+            const response = await authFetch(`${config.RAGAAS_API}knowledge-bases/query-prompt/content?type=${backendType}`);
             if (!response.ok) throw new Error('Failed to load default graph prompt');
             const data = await response.json();
             setTempPrompt(data.content);
@@ -445,23 +446,23 @@ export default function PipelineBuilder({
         try {
             if (editingPromptStage === -1) {
                 // Global Rerank Prompt → txt file
-                const response = await fetch(`${config.RAGAAS_API}knowledge-bases/settings/rerank-prompt`, {
+                const response = await authFetch(`${config.RAGAAS_API}knowledge-bases/settings/rerank-prompt`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: tempPrompt })
                 });
-                if (!response.ok) throw new Error('Failed to save rerank prompt');
+                if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail?.message || 'Failed to save rerank prompt');
             } else if (editingPromptStage !== null) {
                 // Graph Query Prompt → txt file (used by generator at runtime)
                 const backendType = graphBackend === 'neo4j'
                     ? 'neo4j'
                     : (isOntologyPromoted ? 'ontology_plus' : 'ontology_minus');
-                const response = await fetch(`${config.RAGAAS_API}knowledge-bases/query-prompt/save`, {
+                const response = await authFetch(`${config.RAGAAS_API}knowledge-bases/query-prompt/save`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ content: tempPrompt, type: backendType })
                 });
-                if (!response.ok) throw new Error('Failed to save query prompt');
+                if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail?.message || 'Failed to save query prompt');
             }
             setEditingPromptStage(null);
         } catch (e: any) {

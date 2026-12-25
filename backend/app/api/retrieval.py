@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from app.core import infra
+from app.core.platform_auth import operator_only
 from app.schemas import RetrievalRequest, RetrievalResult
 from app.services.retrieval import retrieval_factory, reranking_service
 from typing import Any, List, Optional, Dict
@@ -220,7 +221,7 @@ async def get_rerank_prompt():
         raise HTTPException(status_code=404, detail="Prompt file not found")
 
 
-@router.put("/settings/rerank-prompt")
+@router.put("/settings/rerank-prompt", dependencies=[Depends(operator_only)])
 async def update_rerank_prompt(request: PromptUpdateRequest):
     """Update the LLM Rerank prompt"""
     try:
@@ -237,7 +238,7 @@ async def get_chat_prompt():
     return {"content": _load_chat_system_prompt()}
 
 
-@router.put("/settings/chat-prompt")
+@router.put("/settings/chat-prompt", dependencies=[Depends(operator_only)])
 async def update_chat_prompt(request: PromptUpdateRequest):
     """Update the Chat answer generation system prompt"""
     CHAT_PROMPT_PATH.parent.mkdir(parents=True, exist_ok=True)

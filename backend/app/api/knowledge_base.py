@@ -19,6 +19,7 @@ from app.core.fuseki import fuseki_client
 from app.models.prompt import PromptTemplate
 
 from app.services import kb_access
+from app.core.platform_auth import operator_only, person_only
 
 router = APIRouter()
 
@@ -28,7 +29,7 @@ def _format_model_error_message(error_text: str) -> str:
         return f"모델 지정이 안되었습니다: {error_text}"
     return error_text
 
-@router.post("/", response_model=KnowledgeBase)
+@router.post("/", response_model=KnowledgeBase, dependencies=[Depends(person_only)])
 async def create_knowledge_base(kb: KnowledgeBaseCreate):
     # Auto-set enable_graph_rag if graph_backend is specified (not 'none')
     enable_graph = kb.enable_graph_rag
@@ -603,7 +604,7 @@ async def validate_extraction_rules(data: dict = Body(...)):
     # LLM Check (Skipping full implementation copy for brevity, assume similar to original)
     return {"valid": True, "message": "Validation Skipped in Migration"}
 
-@router.post("/extraction-rules/save")
+@router.post("/extraction-rules/save", dependencies=[Depends(operator_only)])
 async def save_extraction_rules(data: dict = Body(...)):
     content = data.get("content", "")
     if not content:
@@ -647,7 +648,7 @@ async def get_query_prompt_content(type: str = "ontology_minus"):
 
     return {"content": ""}
 
-@router.post("/query-prompt/save")
+@router.post("/query-prompt/save", dependencies=[Depends(operator_only)])
 async def save_query_prompt(data: dict = Body(...)):
     """Save edited prompt back to the txt file actually used by the generator."""
     content = data.get("content", "")
@@ -676,7 +677,7 @@ async def get_extraction_prompt():
         return {"content": prompt.content}
     return {"content": "Prompt not found in DB."}
 
-@router.post("/extraction-prompt/save")
+@router.post("/extraction-prompt/save", dependencies=[Depends(operator_only)])
 async def save_extraction_prompt(data: dict = Body(...)):
     content = data.get("content", "")
     if not content:

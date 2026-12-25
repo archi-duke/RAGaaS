@@ -11,10 +11,16 @@ class ConnectionManager:
     def __init__(self):
         # key: kb_id, value: list of WebSocket connections
         self.active_connections: Dict[str, List[WebSocket]] = {}
+        self.callers: Dict[WebSocket, object] = {}
     
     async def connect(self, websocket: WebSocket, kb_id: str):
         """Accept and register a new WebSocket connection"""
         await websocket.accept()
+        self.register(websocket, kb_id)
+
+    def register(self, websocket: WebSocket, kb_id: str, caller=None):
+        """이미 받아들인 연결을 등록한다. caller 는 보낼 때마다 권한을 다시 볼 신원."""
+        self.callers[websocket] = caller
         if kb_id not in self.active_connections:
             self.active_connections[kb_id] = []
         self.active_connections[kb_id].append(websocket)
@@ -22,6 +28,7 @@ class ConnectionManager:
     
     def disconnect(self, websocket: WebSocket, kb_id: str):
         """Remove a WebSocket connection"""
+        self.callers.pop(websocket, None)
         if kb_id in self.active_connections:
             if websocket in self.active_connections[kb_id]:
                 self.active_connections[kb_id].remove(websocket)
@@ -45,8 +52,14 @@ class ConnectionManager:
         # Track disconnected clients
         disconnected = []
         
-        for connection in self.active_connections[kb_id]:
+        from app.services import kb_access
+        for connection in list(self.active_connections[kb_id]):
             try:
+                caller = self.callers.get(connection)
+                if caller is not None and not await kb_access.can_read(kb_id, caller):
+                    disconnected.append(connection)     # 연결한 뒤 권한이 해제됨
+                    await connection.close(code=4403)
+                    continue
                 await connection.send_text(json_message)
                 logger.debug(f"Sent message to client for kb_id {kb_id}: {message}")
             except Exception as e:

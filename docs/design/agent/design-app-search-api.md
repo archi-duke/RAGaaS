@@ -48,7 +48,9 @@
 
 | HTTP | code | 언제 |
 |---|---|---|
-| 401 | `unauthenticated` | 신원을 확인하지 못함 (4단계부터 이 모양) |
+| 401 | `unauthenticated` | 신원을 확인하지 못함 |
+| 429 | `rate_limited` | 호출 상한을 넘음. `Retry-After` 뒤 다시 시도 |
+| 503 | `identity_unavailable` | 로그인 확인 서버가 응답하지 않음 |
 | 403 | `kb_forbidden` | KB 는 보이지만 볼 권한이 없음 (5단계부터) |
 | 404 | `kb_not_found` | KB 가 없음. **숨긴 KB 에 권한이 없을 때도 똑같이 404** — 있다는 사실을 알리지 않는다 |
 | 404 | `chunk_not_found` | 그 KB 에 청크가 없음. 다른 KB 의 `chunk_id` 도 여기에 해당 |
@@ -82,14 +84,14 @@
 | `X-Run-Mode` | `interactive` · `unattended`. 없거나 모르는 값이면 `unattended` |
 | `X-Audience` | 결과를 받는 사람들 (무인 실행·여럿이 보는 곳) |
 
-- 뒤의 네 헤더는 `X-Service-Token` 이 맞을 때만 믿는다. 이 규칙이 모두 적용되는 때는 4단계다.
+- 뒤의 네 헤더는 `X-Service-Token` 이 맞을 때만 믿는다. `X-Agent-Id` 는 Agent 를 대신할 수 있게 정한 호출자의 것만 읽는다 (`design-verified-identity.md`).
 - 그 전에는 이 헤더들을 권한 판단의 근거로 삼지 않는다. 서비스 토큰을 받기 전에는 `X-Service-Token` 을 보내지 않는다 (맞지 않는 토큰은 401).
 
 ## 7. 비용과 호출 상한
 
 - 검색도 질문 임베딩에 모델을 쓴다. 그래프·재정렬·에이전틱이 있는 KB 는 `answer: false` 여도 LLM 을 쓸 수 있다.
 - `answer: true` 는 답변 생성 LLM 을 더 쓴다. 비용은 그 KB 에 설정된 모델 제공자의 키, 곧 RAGaaS 운영 쪽에서 나간다. 답변을 직접 쓰는 앱과 Agent 는 `false` 를 쓴다.
-- 호출자별 상한은 4단계에서 정한다. 넘으면 429 를 준다. 앱은 처음부터 429 를 다룰 수 있게 만든다.
+- 호출자별 분당 상한을 둘 수 있다. 넘으면 429 를 준다. 앱은 처음부터 429 를 다룰 수 있게 만든다.
 
 ## 8. 호환 규칙
 

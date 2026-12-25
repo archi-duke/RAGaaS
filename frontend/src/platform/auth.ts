@@ -87,3 +87,20 @@ export const getAuthority = (): Record<string, number> | null =>
 export const requireLogin = (): void => (shell()?.requireLogin ?? localRequireLogin)();
 export const onSessionChange = (cb: (s: { user: string | null }) => void): (() => void) =>
   shell()?.onSessionChange?.(cb) ?? (() => {});
+
+/** 신원 헤더 — SSO 모드는 Bearer, dev 모드는 X-User-Id */
+export function authHeaders(): Record<string, string> {
+  const token = getToken();
+  if (token) return { Authorization: `Bearer ${token}` };
+  const user = getUser();
+  return user ? { 'X-User-Id': user.loginid } : {};
+}
+
+/** 신원 헤더를 붙인 fetch. axios(services/api.ts)를 쓰지 않는 호출은 모두 이것을 쓴다. */
+export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  Object.entries(authHeaders()).forEach(([k, v]) => headers.set(k, v));
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401) requireLogin();
+  return res;
+}
