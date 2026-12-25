@@ -75,6 +75,10 @@ app.include_router(graph_viewer.router, prefix="/api/v2/graph", tags=["Graph Vie
 from app.api import agent_query
 app.include_router(agent_query.router, prefix="/api/v2/knowledge-bases", tags=["Agent Query"])
 
+# 앱용 검색 — 작고 안정된 계약 (docs/design/agent/design-app-search-api.md)
+from app.api import app_search
+app.include_router(app_search.router, prefix="/api/v2/search", tags=["App Search"])
+
 # MCP 서버 (Streamable HTTP, /api/mcp → 게이트웨이 /ragaas/api/mcp) — docs/design/agent/design-mcp-agent-query.md §5
 try:
     from app.mcp_server import mount as _mount_mcp

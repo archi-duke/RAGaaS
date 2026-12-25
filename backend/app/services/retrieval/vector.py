@@ -1,5 +1,5 @@
 from typing import List, Dict, Any
-from app.core.milvus import load_collection, run_milvus, MILVUS_OP_TIMEOUT
+from app.core.milvus import doc_filter_expr, load_collection, run_milvus, MILVUS_OP_TIMEOUT
 
 from app.services.embedding import embedding_service as default_embedding_service
 from .base import RetrievalStrategy
@@ -38,6 +38,7 @@ class VectorRetrievalStrategy(RetrievalStrategy):
                 data=query_vectors,
                 anns_field="vector",
                 param=search_params,
+                expr=doc_filter_expr(kwargs.get("doc_ids")),
                 limit=top_k * 3,  # Fetch more for filtering
                 output_fields=output_fields,
                 timeout=MILVUS_OP_TIMEOUT,

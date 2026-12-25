@@ -44,6 +44,14 @@ def ensure_milvus_connection():
         connect_milvus()
 
 
+def doc_filter_expr(doc_ids):
+    """문서로 좁히는 Milvus 조건. None 이면 조건 없음, 빈 목록이면 아무것도 맞지 않는 조건."""
+    if doc_ids is None:
+        return None
+    import json
+    return f"doc_id in {json.dumps(list(doc_ids))}"
+
+
 def load_collection(kb_id: str) -> Collection:
     """KB 컬렉션을 load 해서 돌려준다 (동기 — 반드시 run_milvus 안에서 호출)."""
     ensure_milvus_connection()

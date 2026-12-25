@@ -1,5 +1,5 @@
 from typing import List, Dict, Any, Optional
-from app.core.milvus import load_collection, run_milvus, MILVUS_OP_TIMEOUT
+from app.core.milvus import doc_filter_expr, load_collection, run_milvus, MILVUS_OP_TIMEOUT
 from app.services.embedding import embedding_service as default_embedding_service
 from .base import RetrievalStrategy
 import numpy as np
@@ -57,7 +57,7 @@ class KeywordRetrievalStrategy(RetrievalStrategy):
         def _sync_query():
             collection = load_collection(kb_id)
             return collection.query(
-                expr='chunk_id != ""',
+                expr=doc_filter_expr(kwargs.get("doc_ids")) or 'chunk_id != ""',
                 output_fields=["content", "doc_id", "chunk_id"],
                 limit=2000,
                 timeout=MILVUS_OP_TIMEOUT,

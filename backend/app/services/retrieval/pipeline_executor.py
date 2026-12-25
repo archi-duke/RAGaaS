@@ -51,6 +51,7 @@ class PipelineExecutor:
         metric_type: str = "COSINE",
         embedding_service=None,
         llm_model_config: dict = None,
+        doc_ids: Optional[List[str]] = None,
     ) -> ExecutionContext:
         """
         Execute all stages in the pipeline sequentially.
@@ -63,6 +64,7 @@ class PipelineExecutor:
             metric_type: Vector metric type
             embedding_service: EmbeddingService instance (KB 설정 기반)
             llm_model_config: LLM 모델 설정 (그래프/리랭커 등에 사용)
+            doc_ids: 이 문서들 안에서만 검색 (ann·bm25). 그래프는 지원하지 않아 search_policy.for_documents 로 먼저 뺀다
             
         Returns:
             ExecutionContext with final results
@@ -77,6 +79,8 @@ class PipelineExecutor:
             ctx.metadata["embedding_service"] = embedding_service
         if llm_model_config:
             ctx.metadata["llm_model_config"] = llm_model_config
+        if doc_ids is not None:
+            ctx.metadata["doc_ids"] = doc_ids
         import time as _time
         ctx.metadata["_started_at"] = _time.time()
         
@@ -324,6 +328,7 @@ class PipelineExecutor:
                 score_threshold=threshold,
                 index_type=index_type,
                 embedding_service=emb_service,
+                doc_ids=ctx.metadata.get("doc_ids"),
             )
             
             ctx.results = self._update_results_with_history(ctx.results, new_results, "ANN", merge_mode)
@@ -343,7 +348,8 @@ class PipelineExecutor:
             ctx.kb_id,
             ctx.query,
             top_k,
-            use_multi_pos=use_multi_pos
+            use_multi_pos=use_multi_pos,
+            doc_ids=ctx.metadata.get("doc_ids"),
         )
         
         ctx.results = self._update_results_with_history(ctx.results, new_results, "BM25", merge_mode)

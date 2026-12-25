@@ -42,6 +42,22 @@ def without_agentic(pipeline: Dict[str, Any]) -> Dict[str, Any]:
     return p
 
 
+def for_documents(pipeline: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """문서로 좁힌 검색용 구성. 그래프는 문서 단위로 좁힐 수 없어 다른 문서 내용이 섞이므로 뺀다.
+    남은 검색 필터가 없으면 벡터 검색을 넣는다. 반환: (구성, 건너뛴 단계)"""
+    p = copy.deepcopy(pipeline or {})
+    before = stages_of(p)
+    kept = [s for s in before if s["type"] not in ("graph", AGENTIC_STAGE)]
+    skipped = [f"{s['type']} (문서 필터)" for s in before if s["type"] in ("graph", AGENTIC_STAGE)]
+    if skipped and not any(s["type"] in ("ann", "bm25") for s in kept):
+        graph = next((s for s in before if s["type"] == "graph"), {})
+        at = 1 if kept and kept[0]["type"] == GATE_STAGE else 0
+        kept.insert(at, {"type": "ann", "params": {"top_k": (graph.get("params") or {}).get("top_k", 10), "threshold": 0.0}})
+    # 실패 연결 대상이 빠졌을 수 있다 — 문서 검색만 남으므로 순서대로 실행한다
+    p["stages"] = [{k: v for k, v in s.items() if k != "on_failure"} for s in kept]
+    return p, skipped
+
+
 def graph_options(params: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.retrieval.chain_query import resolve_max_hops
     return {
