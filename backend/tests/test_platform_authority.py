@@ -38,7 +38,7 @@ def shell(monkeypatch):
     monkeypatch.setenv("PLATFORM_SERVICE_TOKEN", "shell")
     monkeypatch.setenv("KB_ACCESS_MODE", "enforce")
     monkeypatch.setenv("RAGAAS_ADMINS", "op")
-    pa._cache.clear()
+    pa._failed.clear()
 
     async def load(_):
         return P
@@ -76,10 +76,25 @@ def test_condition(shell, c, action, want):
     assert status(c, action) == want
 
 
-def test_asks_only_when_needed_and_remembers(shell):
+def test_asks_only_when_needed(shell):
     assert status(person("kim")) == status(person("op")) == 200 and shell.asked == []
-    assert status(person("admin.a")) == status(person("admin.a")) == 200
-    assert shell.asked == [("admin.a", "agent_plt")]
+    assert status(person("admin.a")) == 200 and shell.asked == [("admin.a", "agent_plt")]
+
+
+def test_change_applies_to_next_request(shell, monkeypatch):
+    assert status(person("admin.a")) == 200
+    monkeypatch.setitem(USERS, "admin.a", {"AGENT": 14})        # 회수
+    assert status(person("admin.a")) == NO
+    monkeypatch.setitem(USERS, "admin.a", {"AGENT": 15})        # 다시 줌
+    assert status(person("admin.a")) == 200
+
+
+def test_recovers_after_failure(shell, monkeypatch):
+    shell.reply = httpx.Response(500)
+    assert status(person("admin.a")) == (503, "authority_unavailable")
+    shell.reply = None
+    monkeypatch.setattr(pa, "FAIL_SEC", 0)
+    assert status(person("admin.a")) == 200 and not pa._failed
 
 
 @pytest.mark.parametrize("reply", [

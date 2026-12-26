@@ -14,8 +14,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-CACHE_SEC = 60          # 셸 계약의 상한. 권한을 회수해도 최대 이만큼 남는다
-FAIL_SEC = 5            # 셸이 응답하지 않을 때 요청마다 시간 한도까지 기다리지 않게
+FAIL_SEC = 5            # 셸이 응답하지 않을 때 요청마다 시간 한도까지 기다리지 않게. 받은 권한은 기억하지 않는다 (바꾸면 바로 반영)
 TIMEOUT_SEC = 3.0
 CONCURRENCY = 8
 
@@ -43,7 +42,7 @@ def configured() -> bool:
     return bool(os.getenv("PLATFORM_API_URL", "").strip() and os.getenv("PLATFORM_SERVICE_TOKEN", "").strip())
 
 
-_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, int]]]] = {}     # 값이 None 이면 확인 실패
+_failed: Dict[Tuple[str, str], float] = {}     # (사용자, 앱) → 확인에 실패한 시각
 
 
 async def _fetch(user_id: str, app: str) -> Dict[str, int]:
@@ -69,20 +68,17 @@ async def levels(user_id: str, app: str) -> Dict[str, int]:
     if not configured():
         raise AuthorityUnavailable("셸 연결 설정 없음")
     key, now = (user_id, app), time.monotonic()
-    hit = _cache.get(key)
-    if hit and now - hit[0] < (FAIL_SEC if hit[1] is None else CACHE_SEC):
-        if hit[1] is None:
-            raise AuthorityUnavailable("조금 전 확인 실패")
-        return hit[1]
+    if key in _failed and now - _failed[key] < FAIL_SEC:
+        raise AuthorityUnavailable("조금 전 확인 실패")
     try:
         got = await _fetch(user_id, app)
     except Exception as e:
-        _cache[key] = (now, None)
+        if len(_failed) > 5000:
+            _failed.clear()
+        _failed[key] = time.monotonic()
         logger.warning(f"[Authority] 셸 권한 확인 실패: {type(e).__name__} {e}")
         raise e if isinstance(e, AuthorityUnavailable) else AuthorityUnavailable(type(e).__name__) from e
-    if len(_cache) > 5000:
-        _cache.clear()
-    _cache[key] = (now, got)
+    _failed.pop(key, None)
     return got
 
 
