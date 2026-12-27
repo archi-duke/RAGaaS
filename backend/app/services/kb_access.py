@@ -1,8 +1,8 @@
 """KB 접근 판정과 등록 관리 (docs/design/agent/design-kb-access.md).
 
-판정 규칙 (agent-platform docs/design/zeroone-agent.md 5.6):
-- 사람이 있는 대화: 사용자 등록 ∩ Agent(또는 앱) 등록. 결과를 받는 사람이 더 있으면 그 사람들도 모두.
-- 사람 없는 실행: Agent(앱) 등록 + KB '무인 실행 허용' + 받는 사람 모두 등록. 받는 사람을 모르면 거부.
+판정 규칙: Agent 는 사용자의 대리인이다. 사용자 권한만 보고, Agent·앱은 기록에만 남긴다.
+- 사람이 있는 실행(대화·위임): 그 사용자 등록. 결과를 받는 사람이 더 있으면 그 사람들도 모두.
+- 사람 없는 실행: KB '무인 실행 허용' + 받는 사람 모두 등록. 받는 사람을 모르면 거부.
 - 화면에서 직접: 사용자 등록. 운영자는 화면에서 모든 KB 를 다룬다 (Agent 를 거치면 운영자도 등록이 필요).
 
 KB_ACCESS_MODE: report(기본 — 막지 않고 막혔을 요청만 기록) | enforce(막음) | off
@@ -90,14 +90,11 @@ def evaluate(policy: Policy, c: cl.Caller, action: str = "read", ops: Iterable[s
             reasons.append("user_not_registered" if c.user_id else "user_missing")
         return Decision(not reasons, reasons)
 
-    # 서비스 호출 (agentd·앱): 대신 부르는 쪽도 등록돼 있어야 한다. Agent·앱은 읽기만.
+    # 서비스 호출 (agentd·앱): 읽기만. 내부 공유 토큰은 사용자를 대신할 수 없다.
     if action != "read":
         reasons.append("service_read_only")
-    if c.agent_id:
-        if not _has(policy, "agent", c.agent_id, "reader"):
-            reasons.append("agent_not_registered")
-    elif not (c.app_id and _has(policy, "app", c.app_id, "reader")):
-        reasons.append("app_not_registered")
+    if c.app_id == cl.INTERNAL:
+        reasons.append("internal_token")
 
     receivers = list(c.audience)
     if c.run_mode in cl.WITH_PERSON:

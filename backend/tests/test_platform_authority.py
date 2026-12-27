@@ -1,5 +1,6 @@
 """KB 등록의 권한 조건: 셸 조회, 판정, 확인 실패를 '권한 없음' 과 구분."""
 import asyncio
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from app.services import kb_access as ka
 from app.services import platform_authority as pa
 
 USERS = {"admin.a": {"AGENT": 15}, "user.b": {"AGENT": 1}, "none.c": {}}
-P = ka.Policy(grants={("authority", "agent_plt:AGENT>=15"): "reader", ("user", "kim"): "reader", ("agent", "t/a"): "reader"})
+P = ka.Policy(grants={("authority", "agent_plt:AGENT>=15"): "reader", ("user", "kim"): "reader"})
 
 
 @pytest.fixture
@@ -105,7 +106,7 @@ def test_unknown_is_denied_but_not_called_forbidden(shell, reply):
     shell.reply = reply
     assert status(person("admin.a")) == (503, "authority_unavailable")
     assert status(person("kim")) == 200                                                        # 직접 등록은 그대로
-    assert status(Caller(user_id="admin.a", agent_id="t/x", service=True, verified=True)) == NO   # 다시 해도 같은 거부
+    assert status(replace(agent("admin.a"), run_mode="unattended")) == NO                         # 다른 이유도 있어 다시 해도 같은 거부
     n = len(shell.asked)
     status(person("admin.a"))
     assert len(shell.asked) == n                                                               # 바로 다시 묻지 않는다
