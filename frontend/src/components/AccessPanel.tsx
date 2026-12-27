@@ -14,6 +14,7 @@ interface Denial {
     reasons: string[]; enforced: boolean; hits: number; last_at: string;
 }
 
+const RUN_MODE: Record<string, string> = { unattended: ' (무인)', delegated: ' (위임)' };
 const ACTION: Record<string, string> = { read: '조회', write: '편집', manage: '관리' };
 const REASON: Record<string, string> = {
     user_not_registered: '사용자 등록(또는 필요한 역할) 없음', user_missing: '사용자를 알 수 없음',
@@ -169,7 +170,7 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
                         <tbody>{denials.map((d, i) => (
                             <tr key={i}>
                                 <td style={cell}>{[d.user_id, d.agent_id && `Agent ${d.agent_id}`, d.app_id && `앱 ${d.app_id}`].filter(Boolean).join(' · ') || '알 수 없음'}</td>
-                                <td style={cell}>{ACTION[d.action] || d.action}{d.run_mode === 'unattended' ? ' (무인)' : ''}</td>
+                                <td style={cell}>{ACTION[d.action] || d.action}{RUN_MODE[d.run_mode] || ''}</td>
                                 <td style={cell}>{d.reasons.map((r) => REASON[r] || r).join(', ')}</td>
                                 <td style={cell}>{d.hits}</td><td style={cell}>{when(d.last_at)}</td>
                             </tr>

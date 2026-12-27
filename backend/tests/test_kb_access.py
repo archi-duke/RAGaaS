@@ -38,6 +38,13 @@ def agent(user="", mode="interactive", audience=(), agent_id="t/a", app=""):
     (P, agent(""), "read", ["user_missing"]),
     (P, agent("admin"), "read", ["user_not_registered"]),              # 운영자 특권은 Agent 를 거치면 없음
     (P, agent("own"), "write", ["service_read_only"]),
+    # 위임 실행: 대화와 같은 판정. 무인 실행 허용은 필요 없지만 시작한 사람이 없으면 거부
+    (P, agent("kim", mode="delegated"), "read", []),
+    (P, agent("x", mode="delegated"), "read", ["user_not_registered"]),
+    (P, agent("kim", mode="delegated", agent_id="t/b"), "read", ["agent_not_registered"]),
+    (PU, agent("", mode="delegated", audience=("kim",)), "read", ["user_missing"]),
+    (P, agent("kim", mode="delegated", audience=("kim", "x")), "read", ["audience_not_registered"]),
+    (P, agent("own", mode="delegated"), "write", ["service_read_only"]),
     # 여럿이 보는 곳 (C6)
     (P, agent("kim", audience=("kim", "lee")), "read", []),
     (P, agent("kim", audience=("kim", "x")), "read", ["audience_not_registered"]),
@@ -59,6 +66,7 @@ def test_evaluate(policy, caller, action, reasons):
 def test_run_mode_defaults_to_unattended():
     assert from_service({}).run_mode == "unattended"
     assert from_service({"X-Run-Mode": "뭔가"}).run_mode == "unattended"
+    assert from_service({"X-Run-Mode": " Delegated "}).run_mode == "delegated"
     c = from_service({"X-Run-Mode": "Interactive", "X-Audience": "a, b,,"})
     assert (c.run_mode, c.audience) == ("interactive", ("a", "b"))
 

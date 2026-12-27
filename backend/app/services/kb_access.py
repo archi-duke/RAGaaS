@@ -100,7 +100,7 @@ def evaluate(policy: Policy, c: cl.Caller, action: str = "read", ops: Iterable[s
         reasons.append("app_not_registered")
 
     receivers = list(c.audience)
-    if c.run_mode == cl.INTERACTIVE:
+    if c.run_mode in cl.WITH_PERSON:
         if not _person_ok(policy, c.user_id, "reader"):
             reasons.append("user_not_registered" if c.user_id else "user_missing")
     else:

@@ -12,6 +12,8 @@ from typing import Deque, Dict, Mapping, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 INTERACTIVE, UNATTENDED = "interactive", "unattended"
+DELEGATED = "delegated"             # 사람이 시작했지만 대화는 아닌 실행 (평가 등). 판정은 대화와 같고 기록만 구분한다
+WITH_PERSON = (INTERACTIVE, DELEGATED)
 INTERNAL = "internal"               # 공유 SERVICE_TOKEN 으로 들어온 호출 (RAGaaS 내부 서비스)
 
 
@@ -42,7 +44,7 @@ def from_service(headers: Mapping[str, str], app_id: str = "", may_name_agent: b
     mode = (headers.get("X-Run-Mode") or "").strip().lower()
     agent = (headers.get("X-Agent-Id") or "").strip() if may_name_agent else ""
     return Caller(user_id=(headers.get("X-User-Id") or "").strip(), agent_id=agent, app_id=app_id,
-                  service=True, run_mode=INTERACTIVE if mode == INTERACTIVE else UNATTENDED,
+                  service=True, run_mode=mode if mode in WITH_PERSON else UNATTENDED,
                   audience=tuple(a.strip() for a in (headers.get("X-Audience") or "").split(",") if a.strip()),
                   verified=True)
 
