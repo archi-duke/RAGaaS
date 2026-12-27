@@ -14,10 +14,12 @@ interface Denial {
     reasons: string[]; enforced: boolean; hits: number; last_at: string;
 }
 
+const RUN_MODE: Record<string, string> = { unattended: ' (무인)', delegated: ' (위임)' };
 const ACTION: Record<string, string> = { read: '조회', write: '편집', manage: '관리' };
 const REASON: Record<string, string> = {
     user_not_registered: '사용자 등록(또는 필요한 역할) 없음', user_missing: '사용자를 알 수 없음',
-    agent_not_registered: 'Agent 등록 없음', app_not_registered: '앱 등록 없음',
+    agent_not_registered: 'Agent 등록 없음', app_not_registered: '앱 등록 없음',     // 예전 기록에만 남아 있음
+    internal_token: '내부용 토큰으로는 조회할 수 없음',
     audience_missing: '받는 사람을 알 수 없음', audience_not_registered: '받는 사람 중 등록되지 않은 사람 있음',
     unattended_not_allowed: '무인 실행이 꺼져 있음', service_read_only: 'Agent·앱은 읽기만 가능',
     identity_not_verified: '신원이 확인되지 않음', authority_unavailable: '셸 플랫폼에서 권한을 확인하지 못함',
@@ -32,6 +34,7 @@ const input: React.CSSProperties = { fontSize: '0.8rem', padding: '0.3rem 0.4rem
 const note: React.CSSProperties = { fontSize: '0.78rem', color: '#64748b', margin: 0 };
 const when = (s: string) => new Date(s).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
 const subject = (g: Grant) => (g.subject_type === 'group' && g.subject_id === 'everyone' ? '모든 사용자' : g.subject_type === 'authority' ? g.subject_id.replace('>=', ' ≥ ') : g.subject_id);
+const unused = (g: Grant) => g.subject_type === 'agent' || g.subject_type === 'app';
 
 export default function AccessPanel({ kbId }: { kbId: string }) {
     const [data, setData] = useState<any>(null);
@@ -112,12 +115,11 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
 
             <section className="card" style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                 <h4 style={{ margin: 0 }}>등록</h4>
-                <p style={note}>Agent나 앱을 거친 조회는 사용자와 그 Agent·앱이 <b>모두</b> 등록되어 있어야 합니다.</p>
+                <p style={note}>Agent나 앱을 거친 조회도 <b>그 사용자의 권한</b>으로 판정합니다. Agent는 따로 등록하지 않습니다.</p>
                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                     <select aria-label="종류" style={input} value={type} onChange={(e) => setType(e.target.value)}>
                         <option value="user">사용자</option><option value="group">모든 사용자</option>
                         <option value="authority" disabled={!authorityReady}>권한 조건{authorityReady ? '' : ' (연결 안 됨)'}</option>
-                        <option value="agent">Agent</option><option value="app">앱</option>
                     </select>
                     {type === 'authority' && <>
                         <input aria-label="앱" style={{ ...input, width: '7rem' }} value={cond.app} onChange={(e) => setCond({ ...cond, app: e.target.value })} placeholder="앱" />
@@ -125,7 +127,7 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
                         <label style={{ fontSize: '0.78rem', color: '#64748b' }}>레벨 <input type="number" min={1} max={9999} style={{ ...input, width: '4.5rem' }} value={cond.level} onChange={(e) => setCond({ ...cond, level: e.target.value })} /> 이상</label>
                     </>}
                     {type !== 'group' && type !== 'authority' && <input aria-label="ID" style={{ ...input, flex: '1 1 12rem' }} value={sid} onChange={(e) => setSid(e.target.value)}
-                        placeholder={type === 'agent' ? 'tenant/agent_id' : type === 'app' ? '앱 ID' : '사용자 ID'} />}
+                        placeholder="사용자 ID" />}
                     {personal && <select aria-label="역할" style={input} value={role} onChange={(e) => setRole(e.target.value)}>
                         {Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>}
@@ -138,7 +140,7 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
                         <tbody>{grants.map((g) => (
                             <tr key={g.id}>
                                 <td style={cell}>{TYPE[g.subject_type]}</td>
-                                <td style={cell}>{subject(g)}{!g.verified && <div style={{ fontSize: '0.72rem', color: '#b45309' }}>등록한 사람의 신원이 확인되지 않음. 적용 전에 다시 등록해야 합니다.</div>}</td>
+                                <td style={cell}>{subject(g)}{unused(g) ? <div style={{ fontSize: '0.72rem', color: '#64748b' }}>더는 쓰지 않는 등록입니다. 판정에 영향이 없습니다.</div> : !g.verified && <div style={{ fontSize: '0.72rem', color: '#b45309' }}>등록한 사람의 신원이 확인되지 않음. 적용 전에 다시 등록해야 합니다.</div>}</td>
                                 <td style={cell}>{ROLE[g.role]}</td>
                                 <td style={cell}>{g.expires_at ? `${when(g.expires_at)}${new Date(g.expires_at) < new Date() ? ' (지남)' : ''}` : '없음'}</td>
                                 <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -169,7 +171,7 @@ export default function AccessPanel({ kbId }: { kbId: string }) {
                         <tbody>{denials.map((d, i) => (
                             <tr key={i}>
                                 <td style={cell}>{[d.user_id, d.agent_id && `Agent ${d.agent_id}`, d.app_id && `앱 ${d.app_id}`].filter(Boolean).join(' · ') || '알 수 없음'}</td>
-                                <td style={cell}>{ACTION[d.action] || d.action}{d.run_mode === 'unattended' ? ' (무인)' : ''}</td>
+                                <td style={cell}>{ACTION[d.action] || d.action}{RUN_MODE[d.run_mode] || ''}</td>
                                 <td style={cell}>{d.reasons.map((r) => REASON[r] || r).join(', ')}</td>
                                 <td style={cell}>{d.hits}</td><td style={cell}>{when(d.last_at)}</td>
                             </tr>

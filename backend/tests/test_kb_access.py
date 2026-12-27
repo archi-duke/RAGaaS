@@ -11,9 +11,9 @@ from app.core.caller import Caller, from_service, set_current
 from app.services import kb_access as ka
 
 P = ka.Policy(grants={("user", "kim"): "reader", ("user", "lee"): "editor", ("user", "own"): "owner",
-                      ("agent", "t/a"): "reader", ("app", "crm"): "reader"})
+                      ("agent", "t/old"): "reader", ("app", "old"): "reader"})      # 예전 등록 — 판정에 쓰지 않는다
 PU = ka.Policy(grants=P.grants, allow_unattended=True)
-OPEN = ka.Policy(grants={("group", "everyone"): "reader", ("agent", "t/a"): "reader"})
+OPEN = ka.Policy(grants={("group", "everyone"): "reader"})
 
 
 def agent(user="", mode="interactive", audience=(), agent_id="t/a", app=""):
@@ -31,13 +31,22 @@ def agent(user="", mode="interactive", audience=(), agent_id="t/a", app=""):
     (P, Caller(), "read", ["user_missing"]),
     (OPEN, Caller(), "read", ["user_missing"]),
     (OPEN, Caller(user_id="x"), "read", []),
-    # 대화: 사용자 ∩ Agent (C1, C2, C4)
+    # 대화: 사용자 권한만. 어느 Agent 인지는 보지 않는다
     (P, agent("kim"), "read", []),
     (P, agent("x"), "read", ["user_not_registered"]),
-    (P, agent("kim", agent_id="t/b"), "read", ["agent_not_registered"]),
+    (P, agent("kim", agent_id="t/b"), "read", []),
+    (P, agent("kim", agent_id="", app="agentd"), "read", []),
+    (P, agent("x", agent_id="t/old"), "read", ["user_not_registered"]),
+    (P, agent("x", agent_id="", app="old"), "read", ["user_not_registered"]),
     (P, agent(""), "read", ["user_missing"]),
     (P, agent("admin"), "read", ["user_not_registered"]),              # 운영자 특권은 Agent 를 거치면 없음
     (P, agent("own"), "write", ["service_read_only"]),
+    # 위임 실행: 대화와 같은 판정. 무인 실행 허용은 필요 없지만 시작한 사람이 없으면 거부
+    (P, agent("kim", mode="delegated"), "read", []),
+    (P, agent("x", mode="delegated"), "read", ["user_not_registered"]),
+    (PU, agent("", mode="delegated", audience=("kim",)), "read", ["user_missing"]),
+    (P, agent("kim", mode="delegated", audience=("kim", "x")), "read", ["audience_not_registered"]),
+    (P, agent("own", mode="delegated"), "write", ["service_read_only"]),
     # 여럿이 보는 곳 (C6)
     (P, agent("kim", audience=("kim", "lee")), "read", []),
     (P, agent("kim", audience=("kim", "x")), "read", ["audience_not_registered"]),
@@ -47,9 +56,9 @@ def agent(user="", mode="interactive", audience=(), agent_id="t/a", app=""):
     (P, agent(mode="unattended", audience=("kim",)), "read", ["unattended_not_allowed"]),
     (PU, agent(mode="unattended"), "read", ["audience_missing"]),
     (PU, agent("x", mode="unattended", audience=("kim",)), "read", ["audience_not_registered"]),
-    # 앱 (C12)
-    (P, agent("kim", agent_id="", app="crm"), "read", []),
-    (P, agent("kim", agent_id="", app=""), "read", ["app_not_registered"]),
+    # 내부 공유 토큰은 사용자를 대신할 수 없다
+    (P, agent("kim", agent_id="", app="internal"), "read", ["internal_token"]),
+    (PU, agent(mode="unattended", audience=("kim",), agent_id="", app="internal"), "read", ["internal_token"]),
 ])
 def test_evaluate(policy, caller, action, reasons):
     d = ka.evaluate(policy, caller, action, {"admin"})
@@ -59,6 +68,7 @@ def test_evaluate(policy, caller, action, reasons):
 def test_run_mode_defaults_to_unattended():
     assert from_service({}).run_mode == "unattended"
     assert from_service({"X-Run-Mode": "뭔가"}).run_mode == "unattended"
+    assert from_service({"X-Run-Mode": " Delegated "}).run_mode == "delegated"
     c = from_service({"X-Run-Mode": "Interactive", "X-Audience": "a, b,,"})
     assert (c.run_mode, c.audience) == ("interactive", ("a", "b"))
 

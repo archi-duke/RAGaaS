@@ -81,8 +81,8 @@
 |---|---|
 | `X-Service-Token` | 호출하는 서비스. 호출자마다 다른 값 |
 | `X-User-Id` | 원래 사용자. 다른 Agent 에 넘겨도 그대로 |
-| `X-Agent-Id` | 대신 부르는 Agent (agentd 만 붙임) |
-| `X-Run-Mode` | `interactive` · `unattended`. 없거나 모르는 값이면 `unattended` |
+| `X-Agent-Id` | 대신 부르는 Agent (agentd 만 붙임). 기록용이며 없어도 된다 |
+| `X-Run-Mode` | `interactive`(대화) · `delegated`(사람이 시작한 평가 등) · `unattended`. 없거나 모르는 값이면 `unattended` |
 | `X-Audience` | 결과를 받는 사람들 (무인 실행·여럿이 보는 곳) |
 
 - 뒤의 네 헤더는 `X-Service-Token` 이 맞을 때만 믿는다. `X-Agent-Id` 는 Agent 를 대신할 수 있게 정한 호출자의 것만 읽는다 (`design-verified-identity.md`).

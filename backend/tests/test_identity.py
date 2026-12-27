@@ -15,7 +15,7 @@ from app.core.websocket_manager import ConnectionManager
 from app.services import kb_access as ka
 
 h = lambda t: hashlib.sha256(t.encode()).hexdigest()
-POLICY = ka.Policy(grants={("user", "kim"): "reader", ("agent", "t/a"): "reader", ("app", "crm"): "reader"})
+POLICY = ka.Policy(grants={("user", "kim"): "reader"})
 
 
 @pytest.fixture
@@ -56,11 +56,12 @@ def test_token_owner_decides_what_it_may_claim(env):
     env.setenv("KB_ACCESS_MODE", "enforce")
     talk = dict(X_User_Id="kim", X_Run_Mode="interactive")
     assert access(X_Service_Token="a-token", X_Agent_Id="t/a", **talk) == (200, [])
-    assert access(X_Service_Token="a-token", X_Agent_Id="t/b", **talk) == (200, ["agent_not_registered"])
-    assert access(X_Service_Token="a-token", **talk) == (200, ["app_not_registered"])
+    assert access(X_Service_Token="a-token", X_Agent_Id="t/b", **talk) == (200, [])
+    assert access(X_Service_Token="a-token", **talk) == (200, [])                       # Agent 가 없어도 사용자로 판정
+    assert access(X_Service_Token="a-token", X_Run_Mode="interactive") == (200, ["user_missing"])
+    assert access(X_Service_Token="shared", **talk) == (200, ["internal_token"])        # 내부 토큰은 사용자를 대신하지 못한다
     assert access(X_Service_Token="c-token", **talk) == (200, [])
-    env.setenv("SERVICE_TOKENS", f"other:{h('o-token')}")        # 등록 안 된 앱이 Agent 를 사칭
-    assert access(X_Service_Token="o-token", X_Agent_Id="t/a", **talk) == (200, ["app_not_registered"])
+    env.setenv("SERVICE_TOKENS", f"other:{h('o-token')}")        # 토큰 목록에서 빠진 앱은 바로 막힌다
     assert access(X_Service_Token="a-token", **talk)[0] == 401
     assert access(X_Service_Token=h("o-token"), **talk)[0] == 401     # 해시를 알아도 토큰이 아니다
 

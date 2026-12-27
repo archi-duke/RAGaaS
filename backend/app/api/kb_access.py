@@ -55,7 +55,7 @@ class _Body(BaseModel):
 
 
 class GrantBody(_Body):
-    subject_type: Literal["user", "group", "authority", "agent", "app"]
+    subject_type: Literal["user", "group", "authority"]
     subject_id: str = Field(min_length=1, max_length=200)
     role: Literal["reader", "editor", "owner"] = "reader"
     reason: str = Field("", max_length=500)
@@ -110,8 +110,6 @@ def _clean_subject(kind: str, sid: str, role: str) -> str:
         if role != "reader":
             raise HTTPException(422, "권한 조건은 읽기(reader)로만 등록할 수 있습니다.")
         return str(cond)
-    if kind in ("agent", "app") and role != "reader":
-        raise HTTPException(422, "Agent 와 앱은 읽기(reader)로만 등록할 수 있습니다.")
     if kind == "group" and role != "reader":
         raise HTTPException(422, "모든 사용자는 읽기(reader)로만 등록할 수 있습니다.")
     return sid

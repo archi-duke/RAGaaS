@@ -141,7 +141,7 @@
 **선택**: 조건에 `year` (정수 또는 gte/lte) → 진술 연도로 거름. 연도 없는 진술로 빠진 엔티티 수를 `adjustments` 에 보고.
 **참조**: `decisions/2026-11-17` D2 (5장 연도 항목)
 
-- **KB 접근 등록제 (2026-12-26)**: 사용자 ∩ Agent 등록. 먼저 기록만 하고(`report`) 신원 구성을 확인한 뒤 막는다(`enforce`). 확인은 라우터 의존성과 MCP 도구 안 (`decisions/2026-12-26` D1, `design/agent/design-kb-access.md`).
+- **KB 접근 등록제 (2026-12-26)**: 사용자 권한으로 판정 (처음에는 사용자 ∩ Agent 등록이었고 2026-12-28 에 Agent 등록을 없앰, `decisions/2026-12-28` D1). 먼저 기록만 하고(`report`) 신원 구성을 확인한 뒤 막는다(`enforce`). 확인은 라우터 의존성과 MCP 도구 안 (`decisions/2026-12-26` D1, `design/agent/design-kb-access.md`).
 - **호출자별 서비스 토큰 (2026-12-26)**: 토큰의 이름이 앱 ID, RAGaaS 에는 해시만. 화면은 문서 처리 서비스를 직접 부르지 않고 backend 중계를 쓴다 (`decisions/2026-12-26` D2, `design/agent/design-verified-identity.md`).
 
 ---

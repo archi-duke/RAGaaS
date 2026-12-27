@@ -10,7 +10,7 @@
 | agentd·앱 | 호출자마다 다른 `X-Service-Token`. 토큰의 주인이 앱 ID 가 된다 |
 | RAGaaS 내부 (backend ↔ 문서 처리) | 공유 `SERVICE_TOKEN` |
 
-- 토큰의 주인이 할 수 있는 말만 믿는다. `X-Agent-Id` 는 `AGENT_GATEWAYS`(기본 `agentd`)의 토큰일 때만 읽고, 다른 앱이 보내면 무시하고 앱으로 판정한다.
+- 토큰의 주인이 할 수 있는 말만 믿는다. `X-Agent-Id` 는 `AGENT_GATEWAYS`(기본 `agentd`)의 토큰일 때만 읽고, 다른 앱이 보내면 무시한다. 기록과 호출 상한에만 쓰고 KB 판정에는 쓰지 않는다.
 - SSO 서버가 응답하지 않으면 401 이 아니라 503 `identity_unavailable` 이다. 401 이면 화면이 로그인으로 계속 되돌아간다.
 - `KB_ACCESS_MODE=enforce` 에서는 개발용 폴백(`X-User-Id`, `DEV_USER`)을 받지 않는다.
 - 로그인 토큰이 든 SSO 확인 주소는 로그에 남기지 않는다.
